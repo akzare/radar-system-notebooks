@@ -1,0 +1,129 @@
+"""Mutation check: break the package on purpose, one line at a time, and confirm the tests notice.
+
+    python scripts/mutation_check.py          # needs pytest
+
+Each mutation edits one line of one module, runs the relevant test files, and restores the file. A
+mutation that no test catches ("SURVIVED") means a behaviour is not pinned down yet. Extend the list
+when you add code.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+TIMEOUT_S = int(os.environ.get("MUTATION_TIMEOUT", "600"))  # seconds allowed for the tests of one mutation
+S = "src/radar_sim/"
+
+# (description, module path, exact old text, new text, test-file name fragments)
+MUTATIONS = [
+    ("radar_eq: noise power quadratic in bandwidth", S + "radar_eq.py", "return K_B * temperature_k * bandwidth_hz * from_db(noise_figure_db)", "return K_B * temperature_k * bandwidth_hz**2 * from_db(noise_figure_db)", ["radar_eq"]),
+    ("radar_eq: range follows the square root, not the fourth root", S + "radar_eq.py", "return float((snr_at_1m / from_db(snr_min_db)) ** 0.25)", "return float((snr_at_1m / from_db(snr_min_db)) ** 0.5)", ["radar_eq"]),
+    ("radar_eq: unambiguous velocity lambda PRF / 2", S + "radar_eq.py", "return wavelength(fc_hz) * prf_hz / 4.0", "return wavelength(fc_hz) * prf_hz / 2.0", ["radar_eq"]),
+    ("radar_eq: Doppler sign flipped", S + "radar_eq.py", "return 2.0 * np.asarray(velocity_mps, dtype=float) * fc_hz / C", "return -2.0 * np.asarray(velocity_mps, dtype=float) * fc_hz / C", ["radar_eq", "rdmap"]),
+    ("radar_eq: range resolution without the factor 2", S + "radar_eq.py", "return C / (2.0 * bandwidth_hz)", "return C / bandwidth_hz", ["radar_eq"]),
+    ("waveforms: the original time-reversed matched filter", S + "waveforms.py", 'return signal.correlate(padded, tx, mode="valid", method="fft")', 'return signal.correlate(padded, np.conj(tx[::-1]), mode="valid", method="fft")', ["waveforms", "rdmap"]),
+    ("waveforms: aliasing guard relaxed", S + "waveforms.py", "if fs_hz < bandwidth_hz:", "if fs_hz < 0.5 * bandwidth_hz:", ["waveforms"]),
+    ("rdmap: Doppler phase divided by c a second time (the original bug)", S + "rdmap.py", "* p / cfg.prf_hz)\n        data[:, delay", "* p / cfg.prf_hz / C)\n        data[:, delay", ["rdmap"]),
+    ("rdmap: velocity axis without the factor 1/2", S + "rdmap.py", "return fd * wavelength(fc_hz) / 2.0", "return fd * wavelength(fc_hz)", ["rdmap"]),
+    ("rdmap: range axis without the factor 2", S + "rdmap.py", "return np.arange(n_fast) * C / (2.0 * fs_hz)", "return np.arange(n_fast) * C / fs_hz", ["rdmap"]),
+    ("rdmap: Doppler FFT not shifted", S + "rdmap.py", "return np.fft.fftshift(np.fft.fft(compressed, axis=0), axes=0)", "return np.fft.fft(compressed, axis=0)", ["rdmap"]),
+    ("rdmap: canceller response period halved", S + "rdmap.py", "np.abs(2.0 * np.sin(np.pi * fd / prf_hz)) ** order", "np.abs(2.0 * np.sin(2 * np.pi * fd / prf_hz)) ** order", ["rdmap"]),
+    ("cfar: threshold factor with 2N in the exponent (the original bug)", S + "cfar.py", "return float(n_ref * (pfa ** (-1.0 / n_ref) - 1.0))", "return float(n_ref * (pfa ** (-1.0 / (2 * n_ref)) - 1.0))", ["cfar"]),
+    ("cfar: OS product formula uses the wrong denominator", S + "cfar.py", "np.log((n_ref - i) / (n_ref - i + alpha))", "np.log((n_ref - i) / (n_ref + alpha))", ["cfar"]),
+    ("cfar: GO and SO estimates swapped", S + "cfar.py", 'est = np.maximum(lead_mean, lag_mean) if kind == "go" else np.minimum(lead_mean, lag_mean)', 'est = np.minimum(lead_mean, lag_mean) if kind == "go" else np.maximum(lead_mean, lag_mean)', ["cfar"]),
+    ("cfar: Swerling 1 detection probability missing the +1", S + "cfar.py", "return pfa ** (1.0 / (1.0 + np.asarray(snr, dtype=float)))", "return pfa ** (1.0 / (np.asarray(snr, dtype=float)))", ["cfar"]),
+    ("array: response without the conjugate steers to the mirror angle", S + "array.py", "return np.conj(w) @ steering_vector(len(w), spacing_wavelengths, angles_deg)", "return w @ steering_vector(len(w), spacing_wavelengths, angles_deg)", ["array"]),
+    ("array: MUSIC uses the signal subspace as the noise subspace", S + "array.py", "noise = vecs[:, : n - n_sources]", "noise = vecs[:, n_sources:]", ["array"]),
+    ("array: forward-backward averaging without the conjugate", S + "array.py", "return 0.5 * (r + j @ r.conj() @ j)", "return 0.5 * (r + j @ r @ j)", ["array"]),
+    ("array: Cramer-Rao bound without the factor 2", S + "array.py", "return np.diag(noise_power / (2.0 * n_snapshots) * np.linalg.inv(fisher))", "return np.diag(noise_power / (1.0 * n_snapshots) * np.linalg.inv(fisher))", ["array"]),
+    ("stap: Brennan rule with M instead of M - 1", S + "stap.py", "return int(round(n + (m - 1) * beta))", "return int(round(n + m * beta))", ["stap"]),
+    ("stap: Reed-Mallett-Brennan off by one", S + "stap.py", "return (k + 2 - n_dof) / (k + 1)", "return (k + 1 - n_dof) / (k + 1)", ["stap"]),
+    ("stap: clutter ridge slope ignored", S + "stap.py", "v = space_time_steering(n, m, ns, beta * ns)", "v = space_time_steering(n, m, ns, ns)", ["stap"]),
+    ("tdoa: Chan first-step right-hand side sign", S + "tdoa.py", "h1 = k - d**2", "h1 = k + d**2", ["tdoa"]),
+    ("tdoa: Jacobian adds the reference unit vector", S + "tdoa.py", "return unit[1:] - unit[0]", "return unit[1:] + unit[0]", ["tdoa"]),
+    ("iq: wrong sign in the image coefficient", S + "iq.py", "(gain - np.cos(phi) + 1j * np.sin(phi)) / 2.0", "(gain + np.cos(phi) + 1j * np.sin(phi)) / 2.0", ["iq"]),
+    ("iq: kappa estimate without the division by |rho|", S + "iq.py", "(1.0 - np.sqrt(1.0 - r**2)) / r *", "(1.0 - np.sqrt(1.0 - r**2)) *", ["iq"]),
+    ("vitals: phase scale 2 pi instead of 4 pi", S + "vitals.py", "return 4.0 * np.pi * np.asarray(x_m, dtype=float) / wavelength(fc_hz)", "return 2.0 * np.pi * np.asarray(x_m, dtype=float) / wavelength(fc_hz)", ["vitals"]),
+    ("vitals: peak interpolation sign flipped", S + "vitals.py", "offset = 0.5 * (a - c) / (a - 2 * b + c)", "offset = 0.5 * (c - a) / (a - 2 * b + c)", ["vitals"]),
+    ("synthetic: min-max normalization divides by the maximum", S + "synthetic.py", "return (x - lo) / np.maximum(hi - lo, 1e-12)", "return (x - lo) / (hi + 1e-12)", ["synthetic"]),
+    ("planar: steering phase sign flipped in the v direction", S + "planar.py", "return np.exp(1j * 2 * np.pi * spacing * np.arange(n)[:, None] * np.atleast_1d(cos_value)[None, :])", "return np.exp(-1j * 2 * np.pi * spacing * np.arange(n)[:, None] * np.atleast_1d(cos_value)[None, :])", ["planar"]),
+    ("planar: elevation direction cosine without sin", S + "planar.py", "return np.sin(az) * np.cos(el), np.sin(el)", "return np.sin(az) * np.cos(el), el", ["planar"]),
+    ("planar: weights normalized by nx instead of nx ny", S + "planar.py", "w = planar_steering_vector(nx, ny, dx, dy, az0_deg, el0_deg) / (nx * ny)", "w = planar_steering_vector(nx, ny, dx, dy, az0_deg, el0_deg) / nx", ["planar"]),
+    ("planar: response without the conjugate (mirror steering)", S + "planar.py", 'resp = np.einsum("ij,im,jm->m", np.conj(w), ax, ay)', 'resp = np.einsum("ij,im,jm->m", w, ax, ay)', ["planar"]),
+    ("planar: MUSIC uses the wrong noise subspace", S + "planar.py", "noise = vecs[:, : n - n_sources]", "noise = vecs[:, n_sources:]", ["planar"]),
+    ("adaptive_bf: LMS update without the conjugate of the error", S + "adaptive_bf.py", "step = mu * np.conj(e) / (eps + np.vdot(xk, xk).real) if normalized else mu * np.conj(e)", "step = mu * e / (eps + np.vdot(xk, xk).real) if normalized else mu * e", ["adaptive_bf"]),
+    ("adaptive_bf: Frost projection without the constraint term", S + "adaptive_bf.py", "w = proj @ (w - step * xk) + f", "w = proj @ (w - step * xk)", ["adaptive_bf"]),
+    ("adaptive_bf: RLS forgetting applied to the gain only", S + "adaptive_bf.py", "p = (p - np.outer(gain, np.conj(xk) @ p)) / forgetting", "p = (p - np.outer(gain, np.conj(xk) @ p))", ["adaptive_bf"]),
+    ("adaptive_bf: misadjustment without the factor 1/2", S + "adaptive_bf.py", "return float(mu * np.real(np.trace(np.asarray(r))) / 2.0)", "return float(mu * np.real(np.trace(np.asarray(r))))", ["adaptive_bf"]),
+    ("adaptive_bf: mode time constant without mu", S + "adaptive_bf.py", "return 1.0 / (mu * np.maximum(lam, 1e-300))", "return 1.0 / np.maximum(lam, 1e-300)", ["adaptive_bf"]),
+    ("migration: range alignment shifts the wrong way", S + "migration.py", "out = align_ranges(out, -delta * 2.0 * cfg.fs_hz / C)", "out = align_ranges(out, delta * 2.0 * cfg.fs_hz / C)", ["migration"]),
+    ("migration: motion phase removed with the wrong sign", S + "migration.py", "out = out * np.exp(-1j * 4 * np.pi * delta / wavelength(cfg.fc_hz))[:, None]", "out = out * np.exp(1j * 4 * np.pi * delta / wavelength(cfg.fc_hz))[:, None]", ["migration"]),
+    ("migration: the target moves away instead of approaching", S + "migration.py", "return target.range_m - target.velocity_mps * t - 0.5 * target.acceleration_mps2 * t**2", "return target.range_m + target.velocity_mps * t - 0.5 * target.acceleration_mps2 * t**2", ["migration"]),
+    ("migration: carrier phase of the simulated echo flipped", S + "migration.py", "data += tg.amplitude * np.exp(-1j * 4 * np.pi * r_p / lam)[:, None] * shifted", "data += tg.amplitude * np.exp(1j * 4 * np.pi * r_p / lam)[:, None] * shifted", ["migration"]),
+    ("migration: keystone scale uses the wrong frequency sign", S + "migration.py", "scale = cfg.fc_hz / (cfg.fc_hz + f_hz)  # slow-time scale per range frequency", "scale = cfg.fc_hz / (cfg.fc_hz - f_hz)  # slow-time scale per range frequency", ["migration"]),
+    ("migration: keystone forgets to restore the Doppler phase", S + "migration.py", "* np.exp(1j * 2 * np.pi * nu0 * pos)\n", "\n", ["migration"]),
+    ("migration: range walk without the acceleration factor 1/2", S + "migration.py", "return abs(velocity_mps * cpi_s + 0.5 * acceleration_mps2 * cpi_s**2) / (C / (2.0 * fs_hz))", "return abs(velocity_mps * cpi_s + acceleration_mps2 * cpi_s**2) / (C / (2.0 * fs_hz))", ["migration"]),
+    ("migration: fractional range shift with the opposite sign", S + "migration.py", "np.fft.fft(c, axis=1) * np.exp(1j * 2 * np.pi * freq[None, :] * shift[:, None])", "np.fft.fft(c, axis=1) * np.exp(-1j * 2 * np.pi * freq[None, :] * shift[:, None])", ["migration"]),
+    ("migration: acceleration offset without the factor 1/2", S + "migration.py", "return velocity_mps * t + 0.5 * acceleration_mps2 * t**2", "return velocity_mps * t + acceleration_mps2 * t**2", ["migration"]),
+    ("migration: search steps ignore the CPI", S + "migration.py", "return lam / (8.0 * t), lam / (4.0 * t**2)", "return lam / 8.0, lam / 4.0", ["migration"]),
+]
+
+
+def clear_bytecode() -> None:
+    """Remove cached bytecode: a same-length mutation restored within the same second can otherwise leave a stale .pyc."""
+    for cache in (ROOT / "src").rglob("__pycache__"):
+        shutil.rmtree(cache, ignore_errors=True)
+
+
+def tests_fail(fragments) -> bool:
+    files = sorted(str(p) for frag in fragments for p in (ROOT / "tests").glob(f"test_*{frag}*.py"))
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    try:
+        result = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *files], cwd=ROOT, capture_output=True, text=True, env=env, timeout=TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        return True  # a mutation that makes the tests hang is noticed (by the timeout) as surely as one that fails them
+    return result.returncode != 0
+
+
+def restore_leftovers() -> None:
+    """Undo an interrupted run: a ``*.mutation-backup`` file next to a module means the module may still be mutated."""
+    for backup in ROOT.rglob("*.mutation-backup"):
+        target = backup.with_name(backup.name[: -len(".mutation-backup")])
+        target.write_text(backup.read_text())
+        backup.unlink()
+        print(f"restored {target.relative_to(ROOT)} from an interrupted run")
+
+
+def main() -> int:
+    restore_leftovers()
+    survivors = []
+    for description, rel, old, new, fragments in MUTATIONS:
+        path = ROOT / rel
+        original = path.read_text()
+        if old not in original:
+            print(f"SKIPPED  {description}: target text not found (code changed?)")
+            continue
+        backup = path.with_name(path.name + ".mutation-backup")
+        backup.write_text(original)  # survives a kill; restore_leftovers() uses it on the next start
+        clear_bytecode()
+        path.write_text(original.replace(old, new, 1))
+        try:
+            caught = tests_fail(fragments)
+        finally:
+            path.write_text(original)
+            backup.unlink()
+            clear_bytecode()
+        print(f"{'CAUGHT  ' if caught else 'SURVIVED'} {description}")
+        if not caught:
+            survivors.append(description)
+    print(f"\n{len(MUTATIONS) - len(survivors)} of {len(MUTATIONS)} mutations caught")
+    return 1 if survivors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
