@@ -1,0 +1,77 @@
+# How do we know the results are right?
+
+A radar simulator is only worth presenting if you can say *why* its numbers deserve trust. This page lists the independent checks behind the package, the defects found in the original notebooks (all by running them), the defects found in this package's own first versions, and what is **not** validated. Everything is reproducible: `python -m pytest -q` runs the checks and the executed notebooks print the numbers quoted here.
+
+## 1 · Checks against closed forms and theory
+
+| Claim | Independent reference | Result | Where |
+|---|---|---|---|
+| Thermal noise | -174 dBm/Hz at 290 K, linear in bandwidth | within 0.05 dB; doubling B doubles the noise | `tests/test_radar_eq.py` |
+| Radar equation | a hand calculation; the R^4 law | exact to 1e-12; 12.04 dB per range doubling; `max_range` inverts `radar_snr`; 16 integrated pulses double the range | `test_radar_eq.py` |
+| Resolution, ambiguity, Doppler, FMCW | closed forms | exact, with the sign convention (approaching = positive) pinned | `test_radar_eq.py` |
+| Pulse compression | LFM theory | peak at the true delay, gain equal to the pulse length, -3 dB width within one sample of 0.886 fs / B, first sidelobe -13.3 dB within 0.5 dB, Taylor weighting below -30 dB | `tests/test_waveforms.py` |
+| Range-Doppler processing | the simulator's own truth | targets within one range cell and one velocity bin (+50 m/s, -30 m/s); processing gain equals compression times integration (N x M) within 3 % | `tests/test_rdmap.py` |
+| Pulse cancellers | closed-form response | zero gain at DC and at the blind speeds, maximum gain 2 halfway, order N gives the N-th power | `test_rdmap.py` |
+| CFAR false-alarm rates | Monte Carlo on exponential noise | CA, GO, SO and OS all within four standard deviations of the configured Pfa (1D and 2D); factor identities exact | `tests/test_cfar.py` |
+| Detection probability | textbook values and Monte Carlo | 13.18 dB (constant target) and 21.14 dB (Rayleigh) for Pd 0.9 at Pfa 1e-6, against the textbook 13.2 and 21; simulated Pd within four standard errors | `test_cfar.py`, notebook 4 |
+| Array pattern | formulas | beam peaks at +theta0 (not the mirror angle); half-power width within 2 % of 0.886 / (N d); uniform-array first sidelobe in the textbook range | `tests/test_array.py` |
+| Cramér-Rao bound | the single-source closed form | matrix implementation equal to 1e-6; scales as 1/K exactly | `test_array.py` |
+| MUSIC | the bound | RMS error within 0.9 to 1.15 of the bound at 10 dB; follows it to about -10 dB, then breaks down (47 % outliers at -15 dB) | `test_array.py`, notebook 5 |
+| STAP clutter rank | Brennan's rule | 15, 22 and 29 significant eigenvalues for beta = 1, 2, 3 (rule: 15, 22, 29) | `tests/test_stap.py`, notebook 6 |
+| SMI training loss | the Reed-Mallett-Brennan rule | simulated mean normalized SINR equal to (K+2-L)/(K+1) within 0.03 at K = 2L and 4L | `test_stap.py` |
+| TDoA estimators | exact geometry; the Cramér-Rao bound | exact without noise; maximum likelihood within 0.9 to 1.15 of the bound; Chan within 0.85 to 1.2 with six receivers | `tests/test_tdoa.py` |
+| Planar arrays | the original working definition; the linear array; the separable formula | port equals the original's second `planar_array_factor` (golden file from running it) for four array sizes and spacings; a single row equals the ULA to 1e-12; response equals the product of two linear-array factors; beam at +(az0, el0); az-cut half-power width within 3 % of 0.886/(N d) at broadside and within 5 % of the 1/cos scan law at 60°; grating lobe at the predicted (u, v); 2-D MUSIC finds two sources within 1° | `tests/test_planar.py`, notebook 10 |
+| LMS beamformer | Wiener solution; closed-form LMS theory | NLMS converges to R⁻¹p within 6 %; for white input the mean weight error equals (1 − μσ²)ⁿ to three digits; excess MSE within 25 % of μ tr(R)/2 (measured 0.0183 against 0.0200) | `tests/test_adaptive_bf.py`, notebook 11 |
+| Frost and RLS | the constraint; batch (weighted) least squares | w^H a = 1 held to 2e-16 at every step; RLS with no forgetting equals batch least squares to 1e-10; with forgetting λ it equals exponentially weighted least squares to 1e-6 | `test_adaptive_bf.py` |
+| Range migration | the motion law itself; exact compensation; the keystone's defining property | the simulated echo follows r0 - v t - a t²/2 to 0.15 cell pulse by pulse; slow-time phase advances at the Doppler shift; fractional range shifts exact to 1e-3 cell; compensating with the true velocity and acceleration restores 1.000 of perfect integration at every velocity tested; the keystone recovers at least 0.75 of it (0.84 to 1.07 in notebook 12) without knowing the velocity; the Radon-Fourier search finds 220 m/s (unambiguous limit 150) to within 0.07 m/s while the Doppler FFT reports the folded -81 m/s; autofocus recovers velocity and acceleration to within one search step (11 of 12 trials down to -26.5 dB per sample) | `tests/test_migration.py`, notebook 12 |
+| IQ imbalance | the closed-form image-rejection ratio | formula equal to a tone measurement to 1e-6 dB; model equals its complex form exactly | `tests/test_iq.py` |
+| Vital signs | exact tones | phase-displacement round trip; rate within 5 mHz; interpolation recovers off-bin tones to 1 mHz | `tests/test_vitals.py` |
+
+## 2 · Mutation checks
+
+A passing test suite proves little if the tests cannot fail. `python scripts/mutation_check.py` plants 50 deliberate bugs, one at a time (noise quadratic in bandwidth, a range exponent of 1/2, the original time-reversed matched filter, the original extra division by c in the Doppler phase, the original CFAR exponent, a mirrored array response, a wrong noise subspace, a missing factor of 2 in the bound, a wrong Brennan rule, a flipped Chan sign, and others) and checks that the tests notice. **All 50 are caught.** Three survived their first round and each led to a new test: the vital-sign peak interpolation sign (hidden by a very fine FFT grid; now tested on a coarse grid) the RLS forgetting factor (only the λ = 1 case was tested; now compared with exponentially weighted least squares), and the motion-search step sizes (now pinned to the residual-phase condition).
+
+## 3 · Defects found in the original notebooks
+
+Each was verified by *executing* the original code, not only reading it (items marked "by reading" were checked in the source text only).
+
+1. **The matched filter does not compress.** `np.correlate(rx, conj(tx[::-1]))` convolves instead of correlating: -3 dB width of 2000 samples (the whole window) instead of 5 (7.5 m, matching c/2B), and about 4 % of the coherent gain. The original's own saved range-Doppler figure shows horizontal stripes across all ranges, not points. (`radar.ipynb` cells 5, 7, 9, 10, 41; `radar_algo.ipynb` cell 12.)
+2. **The Doppler phase is divided by c twice and has no carrier.** For a 100 m/s target the phase accumulated over 64 pulses is 8.8e-10 rad, so every target is a zero-Doppler target (`radar_algo.ipynb` cell 12).
+3. **The CFAR threshold factor is wrong.** `10 ** ((-pfa ** (1 / (2 * train * 2))) - 1)` gives 0.0274 where 12.97 is needed (0.2 %); at a design Pfa of 1e-3 the original flags 97 % of a noise-only map (31 860 "false alarms", which its own printout shows). The processing-chain demo's "CFAR" is a fixed 15 dB over the neighbourhood mean, not tied to any Pfa (by reading).
+4. **The "maximum range" function returns about one metre** (the notebook printed "0.0 km") and the range *grows* with the required SNR: it converts dB to linear only `if isinstance(x, float)` (so the integers it is called with are used as linear values), puts the SNR in the numerator and has no noise term (`radar.ipynb` cell 41).
+5. **Noise power grows as B^10, with two extra divisions by 1000**: `10 ** (noise_dBm / 10 + 10 * log10(B / 1e6))` (`radar.ipynb` cell 2).
+6. **The array factor steers to the mirror angle**: steering to +30 degrees puts the main lobe at -30 degrees (`radar.ipynb` cell 17).
+7. **The "Chan's algorithm" TDoA solution is wrong even without noise** (error 1794 m with 30 m of range noise and a 1 km array); noise is also added to the reference TDoA entry, which is identically zero; the GDOP function describes time-of-arrival geometry, not TDoA (`radar_algo.ipynb` cell 17).
+8. **The "STAP" cell uses uniform, data-independent weights**: a space-time beam pattern, not STAP (by reading, `radar_algo.ipynb` cell 9).
+9. **The LFM chirps sweep more bandwidth than the sample rate** (100 MHz bandwidth at 10 to 20 MHz sampling, by reading the parameters), so the sweep aliases and c/2B is not achieved.
+10. **The LMS beamformer never converges** (`radar_algo.ipynb` cell 19, run over 40 seeds): the original configuration leaves a response of −25 dB (−22 to −29 dB) at the target, so it cancels the signal, with an output error of 1.13 against a signal power of 0.5; ten times more samples does not help (−25 dB, error 0.87). The covariance eigenvalue spread is 1.2e7, so the signal mode would need about five million samples. The "48 dB of jammer suppression" it reports is measured against a broadside conventional beam that has an exact null on the target. The scenario also adds the *same* noise array to the target and the jammer terms (doubling it) and compares against an MVDR computed for a different noise level.
+11. **The planar array factor is defined twice** in `radar.ipynb` cell 17: the first (mirrored) definition is shadowed by the second, which works. The code that actually runs is correct; the dead copy is a hazard.
+12. **The range-migration section is theory only, and parts of it are wrong** (`radar_algo.ipynb` markdown cells 10 and 11; verified by measurement with the new simulator and by dimensional analysis): its strategy 1 corrects the *phase* only, and the measured Doppler-FFT peak is identical with and without that correction (0.230 against 0.224 at seven cells of walk); the claim that Doppler processing already removes linear range walk holds only while the target stays in one cell (the peak falls to 0.33 at five cells and 0.17 at ten); the described "keystone" shifts range samples by the target's delay, which needs the velocity, whereas the keystone transform rescales slow time per range frequency and needs none; and the acceleration matched filter `exp(j pi a_r c T_s^2 n^2 / f_c)` has units of metres squared in the exponent (the correct chirp rate is 2 a f_c / c).
+13. **The machine-learning cells**: the synthetic classes are separable with three hand-made features (about 97 % held-out accuracy with a logistic regression); the GAN is trained on `np.random.rand` noise as its "real data"; the from-scratch network reports accuracy on its training data only (all by reading, except the 97 %, which was measured; TensorFlow models were not re-run).
+
+## 4 · Defects found in this package's own first versions
+
+These were caught by tests or while building the notebooks, which is the process working as intended:
+
+* The first greatest-of / smallest-of CFAR factor used an integral formulation that lost precision to cancellation; replaced by direct integration and checked by Monte Carlo.
+* A diagonal-loading convention relative to the trace made loading destructive for clutter covariances; it is now absolute (in noise power) and tested.
+* A MUSIC experiment restricted the angle search to a window around the truth, which made gross errors impossible and hid the low-SNR breakdown; a global search with refinement replaced it (`music_doa_single`).
+* The Gauss-Newton TDoA estimator diverged from poor starting points (errors of 10^18 m); Levenberg-Marquardt damping with step acceptance fixed it. Chan's first step is exactly degenerate for the original's symmetric layout; it now raises a clear error.
+* The blind IQ estimator returned NaN for non-circular signals; it now returns |kappa| = 1 ("not applicable") and `compensate_iq` refuses it.
+
+## 5 · Claims corrected after measurement
+
+* Chan's closed form is **not** reliable with the minimum number of receivers at the original's noise level (RMS error more than ten times the bound with four receivers); damped maximum likelihood from the centroid reaches the bound. The notebook says so.
+* At a clutter edge OS-CFAR produced *more* false alarms than CA-CFAR in these windows (GO the fewest, SO by far the most).
+* With the signal inside the training snapshots, MVDR loses far more than the signal-free "2N snapshots = 3 dB" rule of thumb (about 11 dB at K = 2N).
+* Brennan's rule is exact for integer beta; for beta = 0.5 the clutter spectrum leaks into extra eigenvalues.
+* The vital-sign Welch error is about 1.7 to 1.9 breaths/min (not 3), and noise above about 0.7 per component produces gross unwrapping errors.
+* I expected the original planar array factor to steer to the mirror angle, as the linear one does. Executing it showed the planar function that runs is correct (the mirrored copy is shadowed); the notebook and this page say so.
+* My first keystone interpolation was accurate only for slowly rotating slow-time signals (recovered 0.49 of perfect integration at 140 m/s); demodulating a coarse Doppler estimate before interpolating fixed it (0.84), and the notebook shows both.
+* After the original LMS fix attempts: a larger step reduces the error but does not restore the target response; RLS and Frost do, and Frost holds it exactly.
+
+## 6 · What is not validated
+
+* Absolute agreement with any hardware, measured data, or commercial simulator; no measured radar data is used anywhere.
+* The machine-learning conclusions beyond the synthetic generator.
+* Anything involving antenna patterns, calibration errors, crosstalk, platform motion beyond Ward's idealized model, or real clutter statistics. See `docs/MODEL_AND_LIMITS.md`.
