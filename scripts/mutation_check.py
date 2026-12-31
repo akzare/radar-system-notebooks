@@ -71,6 +71,31 @@ MUTATIONS = [
     ("migration: fractional range shift with the opposite sign", S + "migration.py", "np.fft.fft(c, axis=1) * np.exp(1j * 2 * np.pi * freq[None, :] * shift[:, None])", "np.fft.fft(c, axis=1) * np.exp(-1j * 2 * np.pi * freq[None, :] * shift[:, None])", ["migration"]),
     ("migration: acceleration offset without the factor 1/2", S + "migration.py", "return velocity_mps * t + 0.5 * acceleration_mps2 * t**2", "return velocity_mps * t + acceleration_mps2 * t**2", ["migration"]),
     ("migration: search steps ignore the CPI", S + "migration.py", "return lam / (8.0 * t), lam / (4.0 * t**2)", "return lam / 8.0, lam / 4.0", ["migration"]),
+    # Track D stage D1: array model, error draws and prior.
+    ("array_model: coupling not reciprocal (lower diagonal missing)", S + "array_model.py", "c[idx + 1, idx] = cc", "c[idx + 1, idx] = 0", ["array_model"]),
+    ("array_model: position derivative with cos instead of sin", S + "array_model.py", "da0[k] = 1j * 2 * np.pi * np.sin(theta) * a0[k]", "da0[k] = 1j * 2 * np.pi * np.cos(theta) * a0[k]", ["array_model"]),
+    ("array_model: gain draw converted from dB with the wrong factor", S + "array_model.py", "tuple(gain_db * NEPER_PER_DB)", "tuple(gain_db / 20.0)", ["array_model"]),
+    ("array_model: prior ignores the shared reference element", S + "array_model.py", "* (np.eye(m) + np.ones((m, m)))", "* np.eye(m)", ["array_model"]),
+    # Track D stage D1: the model argument of the array functions.
+    ("array: snapshots ignore the array model", S + "array.py", "a = _model_steering(model, n, angles)", "a = a", ["array"]),
+    ("array: bound with the model's steering but the ideal derivative", S + "array.py", "d = model.steering_derivative(angles)", "d = d", ["array"]),
+    ("array: model MUSIC not normalized by the steering energy", S + "array.py", " / np.sum(np.abs(a) ** 2, axis=0)\n", "\n", ["doa"]),
+    ("array: model MUSIC fine grid not clipped to the field of view (B5)", S + "array.py", "fine = fine[(fine >= -90.0) & (fine <= 90.0)]", "fine = fine", ["doa"]),
+    # Track D stage D1: DOA searches (audit B4 and B5) and maximum likelihood.
+    ("doa: a peak on the right end of the grid is never counted (B4)", S + "doa.py", "right = np.concatenate([v[1:], [-np.inf]])", "right = np.concatenate([v[1:], [np.inf]])", ["doa"]),
+    ("doa: spectrum search counts the two coinciding ends twice (B4)", S + "doa.py", "wrap = ends_coincide(model)", "wrap = False", ["doa"]),
+    ("doa: ML refinement does not continue across the ends (B4)", S + "doa.py", "fine = local_grid(angles[k], fine_halfwidth_deg, fine_step_deg, wrap)", "fine = local_grid(angles[k], fine_halfwidth_deg, fine_step_deg, False)", ["doa"]),
+    ("doa: local grids not clipped to the field of view (B5)", S + "doa.py", "return np.clip(out, -90.0, 90.0)", "return out", ["doa"]),
+    ("doa: pair criterion with the wrong sign of the cross term", S + "doa.py", "- 2.0 * np.real(g * q.T)", "+ 2.0 * np.real(g * q.T)", ["doa"]),
+    ("doa: add-one criterion without projecting out the fixed columns", S + "doa.py", "b = perp @ a_grid", "b = a_grid", ["doa"]),
+    # Track D stage D1: calibration and the calibration-limited bound.
+    ("calibration: amplitude derivative with the wrong sign", S + "calibration.py", "- np.vdot(a, vi) * 2.0 * np.real(a.conj() @ d) / s**2", "+ np.vdot(a, vi) * 2.0 * np.real(a.conj() @ d) / s**2", ["calibration"]),
+    ("calibration: noise weight without the square", S + "calibration.py", "(cal.n_snapshots * (l1 - s2) ** 2)", "(cal.n_snapshots * (l1 - s2))", ["calibration"]),
+    ("calibration: prior rows without the factor 1/sqrt(2)", S + "calibration.py", "np.asarray(prior_cov, dtype=float))) / np.sqrt(2.0)", "np.asarray(prior_cov, dtype=float)))", ["calibration"]),
+    ("calibration: principal component is the weakest eigenvector", S + "calibration.py", "vs.append(v[:, -1])", "vs.append(v[:, 0])", ["calibration"]),
+    ("calibration: bound angle derivative not Hermitian", S + "calibration.py", "derivs.append(term + term.conj().T)", "derivs.append(term)", ["calibration"]),
+    ("calibration: capture derivative without the source power", S + "calibration.py", "dlist.append(pc * (e + e.conj().T))", "dlist.append(e + e.conj().T)", ["calibration"]),
+    ("calibration: bound keeps the true array's powers on the reference model", S + "calibration.py", "p = p / np.outer(s, s.conj())", "p = p", ["calibration"]),
 ]
 
 

@@ -93,7 +93,7 @@ coarse grid and then refines around the best point. Its test checks that
 its RMSE lies within 0.9 to 1.15 of the bound at 10 dB
 ([`VALIDATION.md`](../VALIDATION.md)).
 
-## 5. Array model and array errors (planned, D1)
+## 5. Array model and array errors (implemented, D1: `array_model`)
 
 The true steering vector is
 
@@ -113,9 +113,22 @@ a(θ) = G C a₀(θ; x + δ),
 | Coupling | Amplitude up to 0.178 (−15 dB) | Amplitude uniform, phase uniform |
 
 With every error off, the model gives today's steering vectors bit for bit
-(plan §2.2 item 2).
+(plan §2.2 item 2): an ideal `ArrayModel` calls `steering_vector` itself.
 
-## 6. Calibration (planned, D1)
+- **Parameters.** `parameter_derivatives` gives ∂a/∂η for the 35
+  calibration parameters (§6), analytically: e_k a_k for a log-gain, j e_k a_k
+  for a phase, G C (j 2π sin θ e_k a₀,k) for a position, and G (E + Eᵀ) a₀
+  (and j times it) for a coupling part. `steering_derivative` gives ∂a/∂θ.
+- **Draws.** `draw_array_errors` always draws all four types, in a fixed
+  order, and then discards those that are off, so a switch changes no
+  other draw. Scale 0 gives the ideal model.
+- **Reference element.** `reference_model` rewrites a model with zero
+  errors on element 0. Its steering vectors are the true ones divided by
+  g₀ e^{j2πδ₀ sin θ}: the same directions, so the same projectors.
+- **Prior.** `scale1_prior_covariance` is σ²(I + 11ᵀ) per relative element
+  type (element 0 has errors too) and A²/6 per coupling part.
+
+## 6. Calibration (implemented, D1: `calibration`)
 
 Each calibration capture gives an estimate of the steering vector at its
 known angle: the principal eigenvector v̂ᵢ of the capture's sample
@@ -135,13 +148,35 @@ told apart from position errors. To first order, two changes cancel:
 - raising the positions of elements 1, 3, 5 and 7, by 0.446 wavelength per
   unit of coupling.
 
-At zero coupling the plain fit is singular along this direction. Its
+This direction is exact only when the position errors are zero. With
+position errors the fit is still singular at zero coupling, along a
+different direction, which the conditioning report lists (correction of
+2026-12-31).
+
+At zero coupling the plain fit is singular. Its
 condition number falls roughly as the inverse of the coupling amplitude,
 from about 10⁴ at 0.001 to about 50 at 0.178 (plan §4.6). The prior pins
 the direction. The plan's §4.6 gives the weights, the prior's standard
 deviations and the tests.
 
-## 7. Bounds (planned, D1)
+**How it is computed.**
+
+- The capture amplitude is removed in closed form: rᵢ = v̂ᵢ − a cᵢ with
+  cᵢ = aᴴv̂ᵢ / aᴴa. The Jacobian is analytic:
+  ∂c/∂η_m = d_mᴴv̂/aᴴa − (aᴴv̂) 2 Re(aᴴd_m)/(aᴴa)², ∂r = −(d c + a ∂c).
+- Real and imaginary parts are stacked; SciPy's Levenberg-Marquardt solver
+  minimizes the sum of squares from η = 0. The prior enters as extra rows
+  L⁻¹η/√2 with Σ₁ = LLᵀ.
+- **Noise weight.** sᵢ² = λ₁σ² / (N (λ₁ − σ²)²) is the variance of each of
+  the seven components of v̂ᵢ orthogonal to v, so E‖v̂ᵢ − v‖² = 7 sᵢ² after
+  phase alignment (not 8 sᵢ²: the component along v does not vary to first
+  order).
+- **Conditioning report.** The singular values of the data Jacobian with
+  its columns scaled by the prior standard deviations, the condition
+  number, and every direction whose relative singular value is below 10⁻⁸
+  plus the three weakest, each in named parameters.
+
+## 7. Bounds (implemented, D1: `array.stochastic_crb`, `calibration`)
 
 - **Stochastic Cramér-Rao bound for any array model.** The formula of §4,
   with D = da/dθ taken from the array model. It holds when the array is
@@ -152,9 +187,12 @@ deviations and the tests.
   trial's own snapshots. Each data part follows the Slepian-Bangs formula
   J_mn = N tr(R⁻¹ ∂R/∂m R⁻¹ ∂R/∂n). The source covariances and noise powers
   are unknown too. It is approximate, because the true errors are uniform,
-  not Gaussian (plan §4.7).
+  not Gaussian (plan §4.7). It is computed on the reference model (§5); the
+  trial's source covariance becomes S⁻¹PS⁻ᴴ and each capture's power
+  p_c/|s_c|², where s is the scalar per angle between the two models, so
+  every covariance stays that of the true array.
 
-## 8. Maximum-likelihood DOA (planned, D1)
+## 8. Maximum-likelihood DOA (implemented, D1: `doa`)
 
 Deterministic maximum likelihood for K known sources maximizes
 
@@ -166,9 +204,20 @@ over the K angles. P_A projects onto the span of the K steering vectors.
   peaks where the Bartlett spectrum peaks.
 - **Coherent sources.** Maximum likelihood needs no spatial smoothing for
   them, unlike MUSIC.
-- **Search.** A global coarse search over −90° to +90°, then local
-  refinement. For three sources, alternating projection: one angle at a
-  time, the others held.
+- **Search.** A global coarse grid over −90° to +90° (0.5°), then local
+  refinement (±0.5°, 0.005° steps), one angle at a time, until no angle
+  moves. One source: every grid point. Two sources: every pair, with the
+  closed form tr(G⁻¹Q) = (g_jj q_ii + g_ii q_jj − 2 Re(g_ij q_ji)) /
+  (g_ii g_jj − |g_ij|²). Three sources: alternating projection on the grid,
+  with tr(P_[B a] R) = tr(P_B R) + aᴴP⊥RP⊥a / aᴴP⊥a.
+- **Grid ends (audit B4, B5).** When a(−90°) = a(+90°), as on an ideal
+  array at half-wavelength spacing, the two ends are one grid point and a
+  local window continues across them. Otherwise each end is a grid point
+  with one neighbor. Local windows are clipped to [−90°, 90°], so no
+  estimate leaves the field of view.
+- **Spectrum peaks.** `spectrum_doa` takes the highest local maxima of any
+  spectrum (Bartlett, MUSIC) on the same kind of grid, each refined
+  locally. MUSIC with an array model normalizes the null spectrum by ‖a‖².
 
 ## 9. The diagnostic and the gate (planned, D2)
 
@@ -188,8 +237,8 @@ angles and errors comes first, and only then a D3 plan.
 
 | Phase | Content | Status |
 |---|---|---|
-| PR 0 | The plan, Amendment 1, the commands file and this document | Under review |
-| PR 1, stage D1 | §5 to §8 | Not started |
+| PR 0 | The plan, Amendment 1, the commands file and this document | Merged |
+| PR 1, stage D1 | §5 to §8 | Implemented on `track-d-d1-classical`, in review |
 | PR 2, stage D2 | §9 | Not started |
 | Gate | Plan §6 | — |
 | D3 | A learned estimator | Only after a passed gate and your approval |
@@ -206,9 +255,14 @@ angles and errors comes first, and only then a D3 plan.
 
 | File | Content | Status |
 |---|---|---|
-| [`src/radar_sim/array.py`](../../src/radar_sim/array.py) | Steering vectors, spectra, covariance tools, the stochastic bound | Exists; D1 extends it |
+| [`src/radar_sim/array.py`](../../src/radar_sim/array.py) | Steering vectors, spectra, covariance tools, the stochastic bound | D1 adds the optional array model |
 | [`tests/test_array.py`](../../tests/test_array.py) | Its tests against closed forms | Exists |
-| D1 and D2 modules | Array model, errors, calibration, maximum likelihood, bounds, the diagnostic and its analysis | Named in PR 1 and PR 2 |
+| [`src/radar_sim/array_model.py`](../../src/radar_sim/array_model.py) | Array model, its derivatives, error draws, prior | D1 |
+| [`src/radar_sim/doa.py`](../../src/radar_sim/doa.py) | Spectrum peaks, maximum-likelihood DOA, grid ends | D1 |
+| [`src/radar_sim/calibration.py`](../../src/radar_sim/calibration.py) | Calibration captures, both fits, conditioning, calibration-limited bound | D1 |
+| `tests/test_array_model.py`, `test_doa.py`, `test_calibration.py` | Their tests (plan §4) | D1 |
+| [`scripts/d1_identifiability.py`](../../scripts/d1_identifiability.py) | Noise-free identifiability probe (you run it) | D1 |
+| D2 modules | The diagnostic and its analysis | PR 2 |
 | [`ML_RADAR_DETECTION_PROPOSAL.md`](ML_RADAR_DETECTION_PROPOSAL.md) | The plan: phases, tests, gate | Active |
 | [`ML_RADAR_COMMANDS.md`](ML_RADAR_COMMANDS.md) | The commands you run | Setup and tests now |
 | [`TRACK_D_REVIEW_BRIEF.md`](TRACK_D_REVIEW_BRIEF.md) | The review brief, verbatim | Recorded |

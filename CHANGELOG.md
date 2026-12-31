@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+**Track D, stage D1 (classical estimators and array errors)**, following plan section 4:
+- New module `array_model`: an array with complex gain, axial position and reciprocal neighbor-coupling errors, a(θ) = G C a₀(θ; x + δ); derivatives with respect to the angle and the 35 calibration parameters; error draws in a fixed order (section 4.5); the scale-1 prior.
+- New module `doa`: multi-source peaks of any spectrum and deterministic maximum-likelihood DOA for 1 to 3 sources. Both find peaks on the ends of the −90° to +90° grid and treat the two ends as one direction when they are (audit B4), and no estimate leaves [−90°, 90°] (audit B5).
+- New module `calibration`: calibration captures (−40°, 0°, +40°, 20 dB, 100 snapshots), the plain and the regularized fit, the conditioning report with named null directions, and the calibration-limited bound.
+- `array.simulate_snapshots`, `music_spectrum`, `music_doa_single` and `stochastic_crb` accept an optional `model`. Without one, or with an ideal one, every output is bit-identical. With a model, `music_doa_single` clips its fine grid to the field of view; `pick_peaks` and the default `music_doa_single` are unchanged (their B4 and B5 fixes are a later pull request).
+- Plan corrections of 2026-12-31 (section 4.6): the stated null direction at zero coupling is exact only without position errors; E‖v̂ − v‖² = 7 s², not 8 s².
+- Tests against independent references, including the two-source Slepian-Bangs check of `stochastic_crb` (now permanent); 21 more planted bugs (71 in total, all caught); `scripts/d1_identifiability.py`, a noise-free identifiability probe, with its results in `docs/VALIDATION.md` §5a; `/data/` is ignored by git.
+- Audit `docs/TRACK_D_D1_AUDIT.md`: two defects found before the first test run and fixed (the calibration-limited bound used the true array's source powers on the reference model; the maximum-likelihood grid held both coinciding ends), two minor points left open.
+
 **Comments, no code changes**: every module in `src/radar_sim/` now has numpy-style docstrings (purpose, parameters, units) and a comment above nearly every statement. With docstrings removed, each module's syntax tree and code lines equal 0.3.0; all tests and all 50 planted bugs give the same result. Four docstrings that did not match the code are corrected: `simple_features`, `array_gain_db`, `rls_beamformer` and the Welch mode of `estimate_rate_hz`.
 
 **Audit**: `docs/RADAR_SIM_AUDIT.md` checks every data generator against an independent reference and lists the open findings: circulant slow-time clutter (no Doppler leakage; now in `docs/MODEL_AND_LIMITS.md`), the GO/SO factor bracket for very small windows, repeated `(0, 0)` peaks in `find_peaks_2d`, missed peaks on the ends of the angle grid, a fine MUSIC grid that can pass ±90°, and an unclear error from `peak_sidelobe_db` on a fully masked input. No finding changes a recorded result.

@@ -26,10 +26,18 @@ A radar simulator is only worth presenting if you can say *why* its numbers dese
 | Range migration | the motion law itself; exact compensation; the keystone's defining property | the simulated echo follows r0 - v t - a t²/2 to 0.15 cell pulse by pulse; slow-time phase advances at the Doppler shift; fractional range shifts exact to 1e-3 cell; compensating with the true velocity and acceleration restores 1.000 of perfect integration at every velocity tested; the keystone recovers at least 0.75 of it (0.84 to 1.07 in notebook 12) without knowing the velocity; the Radon-Fourier search finds 220 m/s (unambiguous limit 150) to within 0.07 m/s while the Doppler FFT reports the folded -81 m/s; autofocus recovers velocity and acceleration to within one search step (11 of 12 trials down to -26.5 dB per sample) | `tests/test_migration.py`, notebook 12 |
 | IQ imbalance | the closed-form image-rejection ratio | formula equal to a tone measurement to 1e-6 dB; model equals its complex form exactly | `tests/test_iq.py` |
 | Vital signs | exact tones | phase-displacement round trip; rate within 5 mHz; interpolation recovers off-bin tones to 1 mHz | `tests/test_vitals.py` |
+| Array model (Track D, D1) | the original `steering_vector`; an element-by-element formula; central differences; Monte Carlo of the draws | an ideal model, or every error type off, or scale 0, gives `steering_vector`, snapshots, MUSIC, the bound and `music_doa_single` bit for bit; steering with errors equals the direct formula to 1e-13; angle and parameter derivatives match central differences; switching one error type leaves the other draws unchanged; ranges and variances of the draws within 4 % of section 4.5 of the plan; the scale-1 prior covariance matches 20 000 draws within 5 % | `tests/test_array_model.py`, `test_array.py` |
+| Snapshots through a model | the model covariance A P Aᴴ + σ²I | sample covariance of 40 000 snapshots within 2 % (relative Frobenius norm) | `test_array.py` |
+| Two-source Cramér-Rao bound | the full Slepian-Bangs Fisher matrix (angles, Hermitian source covariance, noise power) | equal to 1e-8, for the ideal array and an array with errors (was a scratch probe of the audit; now permanent) | `test_array.py` |
+| Maximum-likelihood DOA | brute force over every pair (0.5° grid) and every triple (2° grid); the Bartlett spectrum; the bound | criterion at least the brute-force optimum, angles within one grid step; one source: 8 × Bartlett exactly, estimate within one fine step of the Bartlett peak; RMSE within 0.9 to 1.15 of the bound at 10 dB; coherent sources at −20° and 25° resolved in more than 95 of 100 trials without smoothing; a source at 75° found | `tests/test_doa.py` |
+| Grid ends and field of view (audit B4, B5) | known geometry | at d = 0.5 on an ideal array −90° and +90° count as one direction: sources at ±89.7° are refined across the ends, and a strong source at +90° is reported once beside a weak one at 20°; with position errors (ends distinct) an end peak at +90° is found; no estimate of `ml_doa`, `spectrum_doa` or `music_doa_single` with a model leaves [−90°, 90°] near either end | `test_doa.py` |
+| MUSIC with a model | noise-free data | the true model is exact (within one fine step), the ideal model is biased by more than 0.1°; the normalized spectrum ignores a common gain | `test_doa.py` |
+| Calibration (plain and regularized fit) | central differences; the known errors; the first-order null direction; the singular value decomposition; a linear-Gaussian closed form; Monte Carlo | residual Jacobian matches central differences; captures have the stated angles and 20 dB SNR; E‖v̂ − v‖² after phase alignment within 4 % of 7 s² over 2000 captures; with every coupling amplitude 0.178 the plain fit recovers all 35 errors to 1e-6 prior standard deviations from noise-free data; at zero coupling without position errors the stated null direction maps below 1e-8 and is listed; with position errors exactly one relative singular value is below 1e-8, the listed direction maps below 1e-8 and the stated one above 1e-3; the regularized solver equals the closed-form posterior mean to 1e-8 | `tests/test_calibration.py` |
+| Calibration-limited bound | Fisher terms from numerical derivatives of every covariance; `stochastic_crb` for the true array | equal to 1e-5; with 10¹⁰ calibration snapshots the bound equals the known-array bound within 0.1 % (element-0 errors present); never below it | `test_calibration.py` |
 
 ## 2 · Mutation checks
 
-A passing test suite proves little if the tests cannot fail. `python scripts/mutation_check.py` plants 50 deliberate bugs, one at a time (noise quadratic in bandwidth, a range exponent of 1/2, the original time-reversed matched filter, the original extra division by c in the Doppler phase, the original CFAR exponent, a mirrored array response, a wrong noise subspace, a missing factor of 2 in the bound, a wrong Brennan rule, a flipped Chan sign, and others) and checks that the tests notice. **All 50 are caught.** Three survived their first round and each led to a new test: the vital-sign peak interpolation sign (hidden by a very fine FFT grid; now tested on a coarse grid) the RLS forgetting factor (only the λ = 1 case was tested; now compared with exponentially weighted least squares), and the motion-search step sizes (now pinned to the residual-phase condition).
+A passing test suite proves little if the tests cannot fail. `python scripts/mutation_check.py` plants 71 deliberate bugs, one at a time (noise quadratic in bandwidth, a range exponent of 1/2, the original time-reversed matched filter, the original extra division by c in the Doppler phase, the original CFAR exponent, a mirrored array response, a wrong noise subspace, a missing factor of 2 in the bound, a wrong Brennan rule, a flipped Chan sign, and others) and checks that the tests notice. **All 71 are caught**: the 50 of version 0.3.0 and the 21 that stage D1 of Track D adds (array model, the model argument, B4 and B5, maximum likelihood, calibration and the bound). The D1 result was measured on 2026-12-31 on Linux with Python 3.13: 71 of 71 caught, the D1 tests 54 of 54 and the full suite 161 of 161. Three survived their first round and each led to a new test: the vital-sign peak interpolation sign (hidden by a very fine FFT grid; now tested on a coarse grid) the RLS forgetting factor (only the λ = 1 case was tested; now compared with exponentially weighted least squares), and the motion-search step sizes (now pinned to the residual-phase condition).
 
 ## 3 · Defects found in the original notebooks
 
@@ -70,12 +78,37 @@ These were caught by tests or while building the notebooks, which is the process
 * My first keystone interpolation was accurate only for slowly rotating slow-time signals (recovered 0.49 of perfect integration at 140 m/s); demodulating a coarse Doppler estimate before interpolating fixed it (0.84), and the notebook shows both.
 * After the original LMS fix attempts: a larger step reduces the error but does not restore the target response; RLS and Frost do, and Frost holds it exactly.
 
+## 5a · Identifiability of the calibration (Track D, D1)
+
+`scripts/d1_identifiability.py` recomputes the identifiability table and the condition number against coupling strength of plan section 4.6 with the tested code: noise-free calibration data, all 35 parameters fitted, the data Jacobian at the true errors with its columns scaled by the prior standard deviations. Command: `docs/design_doc/ML_RADAR_COMMANDS.md`, section 3. Run on 2026-12-31 (Linux, Python 3.13), 20 draws per row, default seed:
+
+| Errors present, scale 1 | Condition number, median of 20 draws |
+|---|---|
+| Coupling only | 50.7 |
+| All four types, coupling drawn | 72.7 |
+| All four types, every coupling amplitude 0.178 | 32.5 |
+
+| Coupling amplitude, uniform up to (gain, phase and position at scale 1) | Condition number, median of 20 draws | Plan's planning probe of 2026-12-30 |
+|---|---|---|
+| 0 | Singular in 20 of 20 draws | About 10¹¹: singular |
+| 0.001 | 8750 | About 10⁴ |
+| 0.01 | 916 | About 10³ |
+| 0.03 | 336 | About 300 |
+| 0.1 | 96.3 | About 100 |
+| 0.178 (scale 1) | 55.6 | About 50 |
+
+The condition number grows roughly as the inverse of the coupling amplitude, as the planning probe found, and the fit is singular without coupling. The singular directions are those of plan section 4.6: tested in `test_calibration.py` for zero coupling with and without position errors.
+
+A second, independent implementation of the calibration-limited bound, written and run outside this repository on 2026-12-31, agrees with `calibration_limited_crb` to 3e-5.
+
 ## 6 · What is not validated
 
 * Absolute agreement with any hardware, measured data, or commercial simulator; no measured radar data is used anywhere.
 * The machine-learning conclusions beyond the synthetic generator.
-* Anything involving antenna patterns, calibration errors, crosstalk, platform motion beyond Ward's idealized model, or real clutter statistics. See `docs/MODEL_AND_LIMITS.md`.
+* Antenna patterns, array errors beyond the D1 model (gain, phase, axial position, reciprocal neighbor coupling), crosstalk, platform motion beyond Ward's idealized model, or real clutter statistics. See `docs/MODEL_AND_LIMITS.md`.
 
 ## 7 · Code audit
 
 [`docs/RADAR_SIM_AUDIT.md`](RADAR_SIM_AUDIT.md) (2026-12-30) audits all 14 modules line by line. It checks every data generator against an independent reference, for example the two-source Cramér-Rao bound against a numerical Slepian-Bangs Fisher matrix (equal within 1.2e-10). Those probes are scratch scripts, not part of `pytest`. No finding changes a recorded result. The audit lists one modeling limitation (circulant clutter) and five edge cases, each with a fix that belongs in a later pull request.
+
+[`docs/TRACK_D_D1_AUDIT.md`](TRACK_D_D1_AUDIT.md) (2026-12-31) audits the code that stage D1 of Track D adds or changes.

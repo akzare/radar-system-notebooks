@@ -100,8 +100,35 @@ Each stage below starts with its own short test command.
 
 ## 3. Track D, stage D1: classical estimators and array errors
 
-No data command: D1 is checked by its tests (plan §4). PR 1 adds the test
-command for its modules here.
+D1 is checked by its tests (plan §4) and one noise-free probe. Run from the
+repository root, in PowerShell:
+
+```powershell
+$env:PYTHONPATH = "src"
+$py = "C:\armin\projects\venv\Scripts\python.exe"
+
+# 1. The D1 tests (a few minutes; the brute-force searches take the longest).
+& $py -X utf8 -m pytest -q tests/test_array_model.py tests/test_doa.py tests/test_calibration.py tests/test_array.py tests/test_d1_identifiability.py
+
+# 2. The planted bugs (all 71; about 15 minutes or more).
+& $py -X utf8 scripts/mutation_check.py
+
+# 3. The identifiability probe: a quick smoke run, then the full run (noise-free, 20 draws per row).
+& $py -X utf8 scripts/d1_identifiability.py --quick --out $env:TEMP\d1_identifiability_quick
+& $py -X utf8 scripts/d1_identifiability.py --out data\track_d\d1_identifiability
+```
+
+The probe refuses an existing output directory; pick a new name for a
+second run. `data/` is not tracked by git.
+
+| Output (in `data\track_d\d1_identifiability\`) | Content |
+|---|---|
+| `report.md` | The identifiability table per error combination and the condition number against coupling amplitude |
+| `results.json` | Every draw's numbers |
+| `manifest.json` | Probe version, package and library versions, seed, settings |
+
+The full test suite (`python -m pytest -q`, including the notebooks) is in
+section 2.
 
 ## 4. Track D, stage D2: classical diagnostic
 

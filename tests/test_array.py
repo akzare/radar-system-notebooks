@@ -129,3 +129,77 @@ def test_invalid_arguments_raise():
         ar.music_spectrum(r, D, ANG, 0)
     with pytest.raises(ValueError):
         ar.music_spectrum(r, D, ANG, 4)
+
+
+# --- Track D stage D1: the array-model argument (plan section 4.5) ---
+
+from radar_sim import array_model as am  # noqa: E402
+
+
+def _slepian_bangs_crb(a, d, p, noise_power, n_snapshots):
+    """Independent reference for stochastic_crb: invert the full Slepian-Bangs Fisher matrix (rad^2).
+
+    Parameters: the K angles, the K x K Hermitian source covariance (diagonal, then real and imaginary parts
+    above the diagonal) and the noise power. J_ij = N Re tr(R^-1 dR_i R^-1 dR_j).
+    """
+    n, k = a.shape
+    r = a @ p @ a.conj().T + noise_power * np.eye(n)
+    derivs = []
+    # Angles: dR/dtheta_i = d_i (P A^H)_i + its conjugate transpose.
+    for i in range(k):
+        term = np.outer(d[:, i], (p @ a.conj().T)[i])
+        derivs.append(term + term.conj().T)
+    # Source covariance: diagonal entries, then real and imaginary parts of the upper entries.
+    for i in range(k):
+        derivs.append(np.outer(a[:, i], a[:, i].conj()))
+    for i in range(k):
+        for j in range(i + 1, k):
+            e = np.outer(a[:, i], a[:, j].conj())
+            derivs.append(e + e.conj().T)
+            derivs.append(1j * e - 1j * e.conj().T)
+    # Noise power.
+    derivs.append(np.eye(n))
+    ri = np.linalg.inv(r)
+    m = len(derivs)
+    fisher = np.array([[n_snapshots * np.real(np.trace(ri @ derivs[i] @ ri @ derivs[j])) for j in range(m)] for i in range(m)])
+    return np.diag(np.linalg.inv(fisher))[:k]
+
+
+def test_an_ideal_model_gives_bit_identical_results():
+    # Plan section 2.2 item 2: an ideal model (built directly or drawn with every type off) changes nothing.
+    ideal = am.ArrayModel(N, D)
+    off = am.draw_array_errors(am.ArrayErrorConfig(gain=False), np.random.default_rng(3))
+    for model in (ideal, off):
+        x0 = ar.simulate_snapshots(N, D, [10.0, -35.0], [5.0, 2.0], 1.0, 200, rng=np.random.default_rng(1))
+        x1 = ar.simulate_snapshots(N, D, [10.0, -35.0], [5.0, 2.0], 1.0, 200, rng=np.random.default_rng(1), model=model)
+        assert np.array_equal(x0, x1)
+        r = ar.sample_covariance(x0)
+        assert np.array_equal(ar.music_spectrum(r, D, ANG, 2), ar.music_spectrum(r, D, ANG, 2, model=model))
+        assert np.array_equal(ar.stochastic_crb(N, D, [10.0, -35.0], [5.0, 2.0], 1.0, 200), ar.stochastic_crb(N, D, [10.0, -35.0], [5.0, 2.0], 1.0, 200, model=model))
+        r1 = ar.sample_covariance(ar.simulate_snapshots(N, D, [23.4], 10.0, 1.0, 100, rng=np.random.default_rng(2)))
+        assert ar.music_doa_single(r1, D) == ar.music_doa_single(r1, D, model=model)
+    # An ideal model that disagrees with the explicit array description is refused.
+    with pytest.raises(ValueError):
+        ar.simulate_snapshots(N, 0.4, [0.0], 1.0, 1.0, 10, model=ideal)
+
+
+def test_stochastic_crb_matches_the_slepian_bangs_fisher_matrix_for_two_sources():
+    # Permanent check (plan section 4.2): two sources, ideal array and an array with errors.
+    angles, power, k = np.array([-12.0, 31.0]), np.array([3.0, 0.7]), 150
+    model = am.draw_array_errors(am.ArrayErrorConfig(gain=True, phase=True, position=True, coupling=True), np.random.default_rng(9))
+    for m in (None, model):
+        a = ar.steering_vector(N, D, angles) if m is None else m.steering(angles)
+        d = 1j * 2 * np.pi * D * np.arange(N)[:, None] * np.cos(np.radians(angles))[None, :] * a if m is None else m.steering_derivative(angles)
+        want = _slepian_bangs_crb(a, d, np.diag(power), 1.0, k)
+        got = ar.stochastic_crb(N, D, angles, power, 1.0, k, model=m)
+        assert np.allclose(got, want, rtol=1e-8, atol=0)
+
+
+def test_snapshots_of_a_model_have_the_model_covariance():
+    # The sample covariance of many snapshots tends to A P A^H + sigma^2 I with the model's steering vectors.
+    model = am.draw_array_errors(am.ArrayErrorConfig(gain=True, phase=True, position=True, coupling=True), np.random.default_rng(10))
+    angles, power = np.array([-20.0, 44.0]), np.array([4.0, 1.0])
+    x = ar.simulate_snapshots(N, D, angles, power, 0.5, 40000, rng=np.random.default_rng(11), model=model)
+    a = model.steering(angles)
+    want = a @ np.diag(power) @ a.conj().T + 0.5 * np.eye(N)
+    assert np.linalg.norm(ar.sample_covariance(x) - want) / np.linalg.norm(want) < 0.02

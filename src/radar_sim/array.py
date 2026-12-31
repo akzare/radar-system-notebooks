@@ -240,20 +240,68 @@ def mvdr_spectrum(r, spacing_wavelengths: float, angles_deg, loading: float = 0.
     return 1.0 / np.real(np.einsum("im,im->m", a.conj(), sol))
 
 
-def music_spectrum(r, spacing_wavelengths: float, angles_deg, n_sources: int) -> np.ndarray:
+def _check_ideal_model(model, n: int, spacing_wavelengths: float) -> None:
+    """Raise ValueError unless an ideal array model has n elements and the given spacing.
+
+    Parameters
+    ----------
+    model : ArrayModel
+        An ideal model (no errors).
+    n : int
+        Number of elements of the data.
+    spacing_wavelengths : float
+        Spacing passed to the function (wavelengths).
+    """
+    # With no errors, the original code path runs with n and the spacing argument; the model must match them.
+    if model.n_elements != n or model.spacing_wavelengths != spacing_wavelengths:
+        raise ValueError("the ideal array model does not match the number of elements or the spacing")
+
+
+def _model_steering(model, n: int, angles_deg) -> np.ndarray:
+    """Steering matrix (n, m) of an array model (anything with ``n_elements`` and ``steering``), after checking its size.
+
+    Parameters
+    ----------
+    model : ArrayModel or compatible
+        The array model.
+    n : int
+        Number of elements the caller expects.
+    angles_deg : float or array
+        Angles (degrees).
+    """
+    # The model must describe the same number of elements as the data.
+    if model.n_elements != n:
+        raise ValueError(f"the array model has {model.n_elements} elements, the data {n}")
+    # Always a matrix: one column per angle.
+    return model.steering(np.atleast_1d(np.asarray(angles_deg, dtype=float)))
+
+
+def music_spectrum(r, spacing_wavelengths: float, angles_deg, n_sources: int, model=None) -> np.ndarray:
     """MUSIC pseudo-spectrum 1 / ||E_n^H a||^2 using the n - n_sources smallest-eigenvalue eigenvectors.
+
+    With an array model that has errors, the steering vectors come from the model and their norms may differ
+    across angles, so the spectrum is normalized: 1 / (n ||E_n^H a||^2 / ||a||^2) (the factor n keeps the
+    scale of the ideal case). Without a model, or with an ideal model, the result is exactly the original one.
 
     Parameters
     ----------
     r : array
         Covariance matrix (n x n).
     spacing_wavelengths : float
-        Element spacing, in wavelengths.
+        Element spacing, in wavelengths (ignored when a model with errors is given).
     angles_deg : array
         Search angles (degrees).
     n_sources : int
         Number of sources, 1 <= n_sources < n.
+    model : radar_sim.array_model.ArrayModel, optional
+        Array model for the steering vectors.
     """
+    # A model with errors takes the normalized path; otherwise the original code below runs unchanged.
+    if model is not None:
+        if not model.is_ideal:
+            return _music_spectrum_model(r, angles_deg, n_sources, model)
+        # An ideal model must agree with the explicit array description.
+        _check_ideal_model(model, np.asarray(r).shape[0], spacing_wavelengths)
     # Number of elements.
     n = r.shape[0]
     # The noise subspace needs at least one dimension.
@@ -269,6 +317,35 @@ def music_spectrum(r, spacing_wavelengths: float, angles_deg, n_sources: int) ->
     proj = noise.conj().T @ a
     # Large where a(theta) is nearly orthogonal to the noise subspace; the floor avoids division by zero.
     return 1.0 / np.maximum(np.sum(np.abs(proj) ** 2, axis=0), 1e-18)
+
+
+def _music_spectrum_model(r, angles_deg, n_sources: int, model) -> np.ndarray:
+    """MUSIC pseudo-spectrum with an array model that has errors: ||a||^2 / (n ||E_n^H a||^2) (see music_spectrum).
+
+    Parameters
+    ----------
+    r : array
+        Covariance matrix (n x n).
+    angles_deg : array
+        Search angles (degrees).
+    n_sources : int
+        Number of sources, 1 <= n_sources < n.
+    model : ArrayModel or compatible
+        Array model with errors.
+    """
+    n = r.shape[0]
+    # The same validity rule as the ideal path.
+    if not 1 <= n_sources < n:
+        raise ValueError("n_sources must be between 1 and n_elements - 1")
+    # Noise subspace: eigenvectors of the n - n_sources smallest eigenvalues (eigh sorts them ascending).
+    _, vecs = np.linalg.eigh(r)
+    noise_sub = vecs[:, : n - n_sources]
+    # Model steering vectors, one column per search angle.
+    a = _model_steering(model, n, angles_deg)
+    # Energy of each steering vector in the noise subspace, relative to its own energy.
+    null = np.sum(np.abs(noise_sub.conj().T @ a) ** 2, axis=0) / np.sum(np.abs(a) ** 2, axis=0)
+    # Inverse null spectrum, on the scale of the ideal case (where ||a||^2 = n); the floor avoids division by zero.
+    return 1.0 / np.maximum(null * n, 1e-18)
 
 
 def mvdr_weights(r, a, loading: float = 0.0) -> np.ndarray:
@@ -316,11 +393,13 @@ def pick_peaks(spectrum, angles_deg, n_peaks: int) -> np.ndarray:
     return np.sort(np.asarray(angles_deg)[idx])
 
 
-def simulate_snapshots(n: int, spacing_wavelengths: float, angles_deg, source_power, noise_power: float, n_snapshots: int, rng=None, coherent: bool = False) -> np.ndarray:
+def simulate_snapshots(n: int, spacing_wavelengths: float, angles_deg, source_power, noise_power: float, n_snapshots: int, rng=None, coherent: bool = False, model=None) -> np.ndarray:
     """Snapshots (n_elements, n_snapshots): complex Gaussian sources at the given angles plus white noise.
 
     source_power: per-source power (scalar or array). coherent=True makes every source a scaled copy of the
-    first one (fully correlated), which defeats MUSIC / MVDR without smoothing.
+    first one (fully correlated), which defeats MUSIC / MVDR without smoothing. With an array model the
+    steering vectors come from the model; the random draws are the same, so an ideal model (or none)
+    gives exactly the original snapshots.
 
     Parameters
     ----------
@@ -340,6 +419,8 @@ def simulate_snapshots(n: int, spacing_wavelengths: float, angles_deg, source_po
         Generator; a fixed seed (0) when omitted.
     coherent : bool
         Fully correlated sources (copies of the first source's signal).
+    model : radar_sim.array_model.ArrayModel, optional
+        The true array; None (or an ideal model) is the ideal array.
     """
     # Generator: the caller's, or a fixed seed for reproducibility.
     rng = rng if rng is not None else np.random.default_rng(0)
@@ -347,8 +428,14 @@ def simulate_snapshots(n: int, spacing_wavelengths: float, angles_deg, source_po
     angles = np.atleast_1d(np.asarray(angles_deg, dtype=float))
     # One power per source (a scalar is repeated).
     p = np.broadcast_to(np.asarray(source_power, dtype=float), angles.shape)
+    # An ideal model must match n and the spacing; the original steering below is then used.
+    if model is not None and model.is_ideal:
+        _check_ideal_model(model, n, spacing_wavelengths)
     # Steering matrix A: one column per source.
     a = steering_vector(n, spacing_wavelengths, angles)
+    # A model with errors replaces it with its own steering vectors.
+    if model is not None and not model.is_ideal:
+        a = _model_steering(model, n, angles)
     # Unit-power complex Gaussian signals, one row per source.
     base = (rng.normal(size=(angles.size, n_snapshots)) + 1j * rng.normal(size=(angles.size, n_snapshots))) / np.sqrt(2)
     # Scale each row to its power. Coherent: every row repeats the first source's signal.
@@ -359,11 +446,14 @@ def simulate_snapshots(n: int, spacing_wavelengths: float, angles_deg, source_po
     return a @ s + noise
 
 
-def stochastic_crb(n: int, spacing_wavelengths: float, angles_deg, source_power, noise_power: float, n_snapshots: int) -> np.ndarray:
+def stochastic_crb(n: int, spacing_wavelengths: float, angles_deg, source_power, noise_power: float, n_snapshots: int, model=None) -> np.ndarray:
     """Stochastic (unconditional) Cramer-Rao bound on the DOA estimates, in rad^2 (Stoica and Nehorai, 1989).
 
     CRB = sigma^2 / (2 K) * { Re[ (D^H P_A^perp D) .* (P A^H R^-1 A P)^T ] }^-1 for K snapshots of
-    Gaussian sources with covariance P = diag(source_power); D holds da/dtheta.
+    Gaussian sources with covariance P = diag(source_power); D holds da/dtheta. The source covariance
+    and the noise power are unknown nuisance parameters. With an array model that has errors, A and D
+    come from the model (the errors are known); without one, or with an ideal model, the result is
+    exactly the original one.
 
     Parameters
     ----------
@@ -379,6 +469,8 @@ def stochastic_crb(n: int, spacing_wavelengths: float, angles_deg, source_power,
         Noise power per element (linear).
     n_snapshots : int
         Number of snapshots K.
+    model : radar_sim.array_model.ArrayModel, optional
+        The (known) array; None (or an ideal model) is the ideal array.
 
     Returns
     -------
@@ -389,12 +481,19 @@ def stochastic_crb(n: int, spacing_wavelengths: float, angles_deg, source_power,
     th = np.radians(angles)
     # Source covariance P: uncorrelated sources, so diagonal.
     p = np.diag(np.broadcast_to(np.asarray(source_power, dtype=float), angles.shape))
+    # An ideal model must match n and the spacing; the original steering below is then used.
+    if model is not None and model.is_ideal:
+        _check_ideal_model(model, n, spacing_wavelengths)
     # Steering matrix A.
     a = steering_vector(n, spacing_wavelengths, angles)
     # Element index as a column.
     k = np.arange(n)[:, None]
     # D = dA/dtheta: the derivative of exp(j 2 pi d k sin(theta)) is j 2 pi d k cos(theta) times the element.
     d = 1j * 2 * np.pi * spacing_wavelengths * k * np.cos(th)[None, :] * a
+    # A model with errors replaces A and D with its own steering vectors and their derivatives (per radian).
+    if model is not None and not model.is_ideal:
+        a = _model_steering(model, n, angles)
+        d = model.steering_derivative(angles)
     # Model covariance R = A P A^H + sigma^2 I.
     r = a @ p @ a.conj().T + noise_power * np.eye(n)
     # Projector onto the complement of the columns of A.
@@ -409,11 +508,13 @@ def stochastic_crb(n: int, spacing_wavelengths: float, angles_deg, source_power,
     return np.diag(noise_power / (2.0 * n_snapshots) * np.linalg.inv(fisher))
 
 
-def music_doa_single(r, spacing_wavelengths: float, coarse_step_deg: float = 0.2, fine_halfwidth_deg: float = 0.5, fine_step_deg: float = 0.005) -> float:
+def music_doa_single(r, spacing_wavelengths: float, coarse_step_deg: float = 0.2, fine_halfwidth_deg: float = 0.5, fine_step_deg: float = 0.005, model=None) -> float:
     """Single-source MUSIC angle estimate (deg) with a global coarse search followed by a fine local search.
 
     Searching the whole field of view (-90 .. +90) keeps gross errors (outliers) possible, which is what
     produces MUSIC's threshold effect at low SNR; the fine step removes grid quantization at high SNR.
+    With an array model, the spectrum uses the model and the fine grid is clipped to [-90, +90] (audit
+    finding B5); without one, the function behaves exactly as before.
 
     Parameters
     ----------
@@ -424,14 +525,19 @@ def music_doa_single(r, spacing_wavelengths: float, coarse_step_deg: float = 0.2
     coarse_step_deg : float
         Step of the global grid (degrees).
     fine_halfwidth_deg, fine_step_deg : float
-        Half-width and step of the local grid around the coarse peak (degrees). Near +/-90 deg the local
-        grid can extend slightly past the field of view.
+        Half-width and step of the local grid around the coarse peak (degrees). Without a model, near
+        +/-90 deg the local grid can extend slightly past the field of view.
+    model : radar_sim.array_model.ArrayModel, optional
+        Array model for the steering vectors.
     """
     # Global grid over the whole field of view, endpoints included.
     coarse = np.arange(-90.0, 90.0 + coarse_step_deg / 2, coarse_step_deg)
     # Best point of the global grid.
-    peak = coarse[int(np.argmax(music_spectrum(r, spacing_wavelengths, coarse, 1)))]
+    peak = coarse[int(np.argmax(music_spectrum(r, spacing_wavelengths, coarse, 1, model=model)))]
     # Fine grid around it.
     fine = np.arange(peak - fine_halfwidth_deg, peak + fine_halfwidth_deg + fine_step_deg / 2, fine_step_deg)
+    # With a model, keep the fine grid inside the field of view, so no estimate leaves [-90, +90].
+    if model is not None:
+        fine = fine[(fine >= -90.0) & (fine <= 90.0)]
     # Best point of the fine grid: the estimate.
-    return float(fine[int(np.argmax(music_spectrum(r, spacing_wavelengths, fine, 1)))])
+    return float(fine[int(np.argmax(music_spectrum(r, spacing_wavelengths, fine, 1, model=model)))])

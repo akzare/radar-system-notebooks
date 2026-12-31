@@ -487,6 +487,11 @@ angles, errors, source powers and noise power.
     model covariance, the error draws' ranges and variances against §4.5,
     and the calibration captures' angles and SNR;
   - the findings and their fixes are listed in the PR description.
+  - **Done 2026-12-31:** [`TRACK_D_D1_AUDIT.md`](../TRACK_D_D1_AUDIT.md).
+    Two findings stay open, for the later PR that fixes audit B2 to B6:
+    A3, with an explicit ideal model `music_doa_single` clips its fine grid
+    (B5), so near ±90° it can differ from `model=None`; A4, a model with
+    errors overrides the `spacing_wavelengths` argument without a check.
 - The identifiability report (noise-free, per error combination) and the
   conditioning against coupling strength (§4.6) are in the PR description
   and in [`VALIDATION.md`](../VALIDATION.md).
