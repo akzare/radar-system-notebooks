@@ -32,7 +32,7 @@ git clone https://github.com/akzare/radar-system-notebooks.git
 cd radar-system-notebooks
 python -m pip install -e ".[dev,notebooks]"
 python -m pytest -q                    # unit tests and notebook execution
-python scripts/mutation_check.py       # plants 50 bugs and checks the tests notice
+python scripts/mutation_check.py       # plants 71 bugs and checks the tests notice
 python examples/overview_figure.py     # regenerate the figure above
 ```
 
@@ -53,7 +53,10 @@ print(ar.pick_peaks(ar.music_spectrum(r, 0.5, angles, 2), angles, 2))   # two so
 | `waveforms` | LFM chirp, correct matched filter, sidelobe and width measurements, windows |
 | `rdmap` | pulse-Doppler simulation, range-Doppler maps, clutter, pulse cancellers, blind speeds, NLMS canceller |
 | `cfar` | cell-averaging, greatest-of, smallest-of, ordered-statistic and 2-D CFAR; Pd formulas |
-| `array` | ULA steering and patterns, Bartlett / MVDR / MUSIC, smoothing, Cramér-Rao bound |
+| `array` | ULA steering and patterns, Bartlett / MVDR / MUSIC, smoothing, Cramér-Rao bound; optional array model with errors |
+| `array_model` | array with gain, phase, position and reciprocal coupling errors; error draws and their scale-1 prior (Track D) |
+| `doa` | multi-source spectrum peaks and deterministic maximum-likelihood DOA, with correct grid ends (Track D) |
+| `calibration` | calibration from three known sources: plain and regularized fits, conditioning report, calibration-limited bound (Track D) |
 | `planar` | rectangular arrays: steering, weights and tapers, patterns, direction cosines, 2-D MUSIC |
 | `adaptive_bf` | LMS / NLMS, Frost's constrained LMS and RLS beamformers; Wiener solution, SINR, convergence and misadjustment theory |
 | `migration` | moving-target simulator with true range walk, range alignment and velocity/acceleration compensation, keystone transform, Radon-Fourier search, autofocus |

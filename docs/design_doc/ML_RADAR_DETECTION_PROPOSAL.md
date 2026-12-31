@@ -244,6 +244,21 @@ the highest peaks of a full-field spectrum, each refined locally, as
 `music_doa_single` does for one source. D1 adds that function, so that the
 D2 tool calls only tested estimators.
 
+Two findings of [`RADAR_SIM_AUDIT.md`](../RADAR_SIM_AUDIT.md) apply to the
+new searches (your decision of 2026-12-31). Both are tested, with planted
+bugs:
+
+- **B4:** the multi-source search and maximum likelihood find peaks at the
+  ends of the −90° to +90° grid. At half-wavelength spacing on an ideal
+  array, −90° and +90° are the same direction, so the two ends count as one
+  grid point and its neighborhood spans both ends.
+- **B5:** no estimate leaves [−90°, +90°]; local refinement is clipped to
+  the field of view.
+
+`pick_peaks` and `music_doa_single` keep their old behavior by default; a
+later PR fixes them. D1 also adds the two-source Slepian-Bangs check of
+`stochastic_crb` as a permanent test.
+
 ### 4.3 Maximum-likelihood DOA
 
 - **Criterion:** deterministic maximum likelihood for 1 to 3 sources with a
@@ -327,10 +342,15 @@ factor s ∈ {0, 0.5, 1, 2} multiplies the ranges of all types that are on.
 Gaussian model. Its two ingredients are explicit arguments, written to every
 manifest. Neither is a hidden default:
 
-- **Noise weight sᵢ²:** the expected variance of each complex component of
-  v̂ᵢ, sᵢ² = λ₁σ² / (N_c (λ₁ − σ²)²). Here λ₁ is the capture's largest
+- **Noise weight sᵢ²:** the expected variance of each of the seven complex
+  components of v̂ᵢ orthogonal to the true steering direction v,
+  sᵢ² = λ₁σ² / (N_c (λ₁ − σ²)²). Here λ₁ is the capture's largest
   eigenvalue, σ² its noise power (the mean of the other seven eigenvalues)
-  and N_c = 100 its number of snapshots.
+  and N_c = 100 its number of snapshots. After phase alignment, the
+  component of v̂ᵢ along v does not vary to first order, so
+  E‖v̂ᵢ − v‖² = 7 sᵢ², not 8 sᵢ² (correction of 2026-12-31). The objective
+  of the regularized fit is unchanged: the residual rᵢ lies in the same
+  seven-dimensional complement.
 - **Prior Σ₁:** zero mean, with the variance of each scale-1 distribution of
   §4.5. It stays at scale 1 at every scale. Element 0 has errors too, so the
   relative log-gains, phases and positions of elements 1 to 7 have
@@ -375,8 +395,13 @@ leave the three calibration vectors unchanged when made together:
 - the positions of the odd elements 1, 3, 5 and 7 rise by 0.446 ε
   wavelength, which is ε sin(πu) / (πu) with u = sin 40°.
 
-At zero coupling the fit is therefore singular, whatever the gain, phase and
-position errors. A noise-free probe (2026-12-30) measured this. It used the
+This direction is exact only when the position errors are zero; gain and
+phase errors do not change it. With position errors the fit is still
+singular at zero coupling, but along a different direction: the Jacobian
+maps the stated one to about 0.06 of its largest singular value
+(correction of 2026-12-31). At zero coupling the fit is therefore singular,
+whatever the gain, phase and position errors. A noise-free probe
+(2026-12-30) measured this. It used the
 scaled Jacobian, 20 draws per row, and gain, phase and position errors at
 scale 1:
 
@@ -406,9 +431,10 @@ Elsewhere, the tests check that the null directions are reported.
 | Test | Reference |
 |---|---|
 | Identifiable case, noise-free data: all four types on, every coupling amplitude 0.178. The plain fit recovers the errors to numerical precision | The known errors |
-| Zero coupling, noise-free data. The report lists the null direction above. The Jacobian maps that direction below 10⁻⁸ of its largest singular value. The fitted model still reproduces the data | The first-order analysis above |
+| Zero coupling and zero position errors (gain and phase errors may be on), noise-free data. The report lists the null direction above. The Jacobian maps that direction below 10⁻⁸ of its largest singular value. The fitted model still reproduces the data | The first-order analysis above |
+| Zero coupling with position errors, noise-free data. One relative singular value is below 10⁻⁸, and the report lists the actual null direction: the right singular vector of that value, which the Jacobian maps below 10⁻⁸ | The singular value decomposition |
 | A linear-Gaussian problem: the regularized fit equals the closed-form posterior mean | Closed form |
-| The noise weight sᵢ² matches the variance of v̂ᵢ over many noise draws | Monte Carlo |
+| The noise weight: over many noise draws, E‖v̂ᵢ − v‖² after phase alignment equals 7 sᵢ² | Monte Carlo |
 
 ### 4.7 Calibration-limited bound (Amendment 1 B)
 
@@ -461,6 +487,11 @@ angles, errors, source powers and noise power.
     model covariance, the error draws' ranges and variances against §4.5,
     and the calibration captures' angles and SNR;
   - the findings and their fixes are listed in the PR description.
+  - **Done 2026-12-31:** [`TRACK_D_D1_AUDIT.md`](../TRACK_D_D1_AUDIT.md).
+    Two findings stay open, for the later PR that fixes audit B2 to B6:
+    A3, with an explicit ideal model `music_doa_single` clips its fine grid
+    (B5), so near ±90° it can differ from `model=None`; A4, a model with
+    errors overrides the `spacing_wavelengths` argument without a check.
 - The identifiability report (noise-free, per error combination) and the
   conditioning against coupling strength (§4.6) are in the PR description
   and in [`VALIDATION.md`](../VALIDATION.md).
@@ -729,7 +760,7 @@ decides it.
 | 10 | Coherent sources | None in D2, because the brief's studies have none, so spatial smoothing is not used there. D1's tests cover coherent sources | PR 2 |
 | 11 | Threshold outside the grid | Reported as "above +20 dB" or "at or below −20 dB" | PR 2 |
 | 12 | D2 needs multi-source estimates from the Bartlett and MUSIC spectra, which the brief's D1 list lacks | D1 adds them (§4.2) | Decided 2026-12-30 |
-| 13 | Nuisance parameters of the calibration-limited bound | Each calibration capture and the trial have their own unknown source powers and noise power | PR 1 |
+| 13 | Nuisance parameters of the calibration-limited bound | Each calibration capture and the trial have their own unknown source powers and noise power | Decided 2026-12-31 |
 | 14 | The prior inside the calibration-limited bound at scales other than 1. The gate uses scale 1 only, where the two readings agree | The prior of the scale under test. At scale 0 the errors are known to be zero, so the bound equals `stochastic_crb` for the true array | PR 2, first commit |
 | 15 | The step after a passed gate: classical joint estimation of angles and array errors (Amendment 1 C) | Its method, and the criterion that decides whether a D3 plan follows, are fixed in its own plan before its run | Only if the gate passes |
 
