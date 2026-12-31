@@ -75,6 +75,9 @@ An educational, signal-processing-level model: idealized waveforms, point target
 
 * [`docs/VALIDATION.md`](docs/VALIDATION.md): how the results are checked, and the defects found in the originals and in this package's first versions
 * [`docs/MODEL_AND_LIMITS.md`](docs/MODEL_AND_LIMITS.md): assumptions and what is not modeled
+* [`docs/design_doc/ML_RADAR_DETECTION_PROPOSAL.md`](docs/design_doc/ML_RADAR_DETECTION_PROPOSAL.md): ML plan, Track D: classical DOA stages D1 and D2, then a gate that decides whether a learned DOA estimator has any room over maximum likelihood with a calibrated array model (simulator-only; not implemented yet). Tracks A–C, ML-assisted selection of clutter-processing and CFAR profiles and a learned detector versus CFAR, are parked in [`docs/design_doc/DEFERRED_TRACKS.md`](docs/design_doc/DEFERRED_TRACKS.md)
+* [`docs/design_doc/ML_RADAR_ALGORITHM_AND_MODEL.md`](docs/design_doc/ML_RADAR_ALGORITHM_AND_MODEL.md): the models and algorithms of Track D, in plain words and equations
+* [`docs/design_doc/ML_RADAR_COMMANDS.md`](docs/design_doc/ML_RADAR_COMMANDS.md): the commands for the ML plan's runs, one section per stage
 * [`docs/MIGRATION_GUIDE.md`](docs/MIGRATION_GUIDE.md): where each original cell went
 * [`docs/legacy_notes.md`](docs/legacy_notes.md): all explanatory text of the original notebooks, verbatim
 * [`docs/PROVENANCE.md`](docs/PROVENANCE.md): sources, licensing questions, how the refactor was produced
