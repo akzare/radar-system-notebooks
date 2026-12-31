@@ -75,3 +75,7 @@ These were caught by tests or while building the notebooks, which is the process
 * Absolute agreement with any hardware, measured data, or commercial simulator; no measured radar data is used anywhere.
 * The machine-learning conclusions beyond the synthetic generator.
 * Anything involving antenna patterns, calibration errors, crosstalk, platform motion beyond Ward's idealized model, or real clutter statistics. See `docs/MODEL_AND_LIMITS.md`.
+
+## 7 · Code audit
+
+[`docs/RADAR_SIM_AUDIT.md`](RADAR_SIM_AUDIT.md) (2026-12-30) audits all 14 modules line by line. It checks every data generator against an independent reference, for example the two-source Cramér-Rao bound against a numerical Slepian-Bangs Fisher matrix (equal within 1.2e-10). Those probes are scratch scripts, not part of `pytest`. No finding changes a recorded result. The audit lists one modeling limitation (circulant clutter) and five edge cases, each with a fix that belongs in a later pull request.

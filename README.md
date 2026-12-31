@@ -74,6 +74,7 @@ An educational, signal-processing-level model: idealized waveforms, point target
 ## Documentation
 
 * [`docs/VALIDATION.md`](docs/VALIDATION.md): how the results are checked, and the defects found in the originals and in this package's first versions
+* [`docs/RADAR_SIM_AUDIT.md`](docs/RADAR_SIM_AUDIT.md): line-by-line audit of the package and its data generators, with the open findings
 * [`docs/MODEL_AND_LIMITS.md`](docs/MODEL_AND_LIMITS.md): assumptions and what is not modeled
 * [`docs/MIGRATION_GUIDE.md`](docs/MIGRATION_GUIDE.md): where each original cell went
 * [`docs/legacy_notes.md`](docs/legacy_notes.md): all explanatory text of the original notebooks, verbatim

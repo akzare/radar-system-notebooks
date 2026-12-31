@@ -6,7 +6,7 @@
 |---|---|---|
 | `radar_eq` | free-space, single point target, thermal noise k T B F | atmospheric loss, multipath, scan loss, RCS fluctuation (except in `cfar`'s Pd formulas) |
 | `waveforms` | ideal complex-baseband LFM, sampled at fs >= B | hardware non-idealities, amplifier nonlinearity, Doppler-induced range-Doppler coupling of the chirp |
-| `rdmap` | integer-sample delays; Doppler phase from the carrier; no range migration during the CPI (checked by `range_migration_cells`); Gaussian clutter independent between range cells | range-cell migration compensation, antenna pattern, platform motion, real (heavy-tailed) clutter |
+| `rdmap` | integer-sample delays; Doppler phase from the carrier; no range migration during the CPI (checked by `range_migration_cells`); Gaussian clutter independent between range cells, colored by an FFT over the CPI, so it is circular in slow time: no Doppler leakage outside its spectrum, the last pulse correlated with the first, and a spectrum not wrapped around the PRF ([audit](RADAR_SIM_AUDIT.md) B1) | range-cell migration compensation, antenna pattern, platform motion, real (heavy-tailed) clutter, Doppler leakage of clutter |
 | `cfar` | exponential (complex Gaussian noise power) statistics; one-dimensional windows or a 2-D box | heavy-tailed clutter (Weibull, K-distributed), target extent across cells, CFAR loss from non-Gaussian noise |
 | `array` | narrowband far-field plane waves, ULA, white noise, perfect calibration | element errors, mutual coupling, near-field, wideband signals, unknown number of sources |
 | `planar` | isotropic elements on a calibrated rectangular lattice, narrowband far-field plane waves, separable tapers | element patterns, mutual coupling, ground planes, non-rectangular or sparse lattices |
@@ -27,6 +27,7 @@
 5. **LMS speed depends on the eigenvalue spread.** A strong interferer makes the signal and noise modes learn orders of magnitude slower (notebook 11).
 6. **Closed forms need redundancy.** Chan's TDoA solution is degenerate or noise-sensitive with the minimum number of receivers (notebook 7).
 7. **Synthetic data proves little.** Accuracy on blob-painted images says almost nothing about real radar returns (notebook 9).
+8. **Simulated clutter does not leak in Doppler.** Because it is circular over the CPI, Doppler windows look better than they are against it. In notebook 3 the clutter ridge above the noise is 7 Doppler bins wide, against 13 for a linear process ([audit](RADAR_SIM_AUDIT.md) B1).
 
 ## Not modeled (roadmap)
 

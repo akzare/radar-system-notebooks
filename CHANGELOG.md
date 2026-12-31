@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+**Comments, no code changes**: every module in `src/radar_sim/` now has numpy-style docstrings (purpose, parameters, units) and a comment above nearly every statement. With docstrings removed, each module's syntax tree and code lines equal 0.3.0; all tests and all 50 planted bugs give the same result. Four docstrings that did not match the code are corrected: `simple_features`, `array_gain_db`, `rls_beamformer` and the Welch mode of `estimate_rate_hz`.
+
+**Audit**: `docs/RADAR_SIM_AUDIT.md` checks every data generator against an independent reference and lists the open findings: circulant slow-time clutter (no Doppler leakage; now in `docs/MODEL_AND_LIMITS.md`), the GO/SO factor bracket for very small windows, repeated `(0, 0)` peaks in `find_peaks_2d`, missed peaks on the ends of the angle grid, a fine MUSIC grid that can pass ±90°, and an unclear error from `peak_sidelobe_db` on a fully masked input. No finding changes a recorded result.
+
 ## 0.3.0
 
 **New module `migration`**: a moving-target simulator with true range walk (fractional per-pulse delays and exact carrier phase), range alignment, velocity and acceleration compensation, the keystone transform (with a Doppler demodulation step for accurate interpolation), a Radon-Fourier style velocity search, parametric autofocus, and the search-step sizes that bound the residual motion phase.
