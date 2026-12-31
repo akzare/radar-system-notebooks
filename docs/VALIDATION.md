@@ -35,9 +35,30 @@ A radar simulator is only worth presenting if you can say *why* its numbers dese
 | Calibration (plain and regularized fit) | central differences; the known errors; the first-order null direction; the singular value decomposition; a linear-Gaussian closed form; Monte Carlo | residual Jacobian matches central differences; captures have the stated angles and 20 dB SNR; E‖v̂ − v‖² after phase alignment within 4 % of 7 s² over 2000 captures; with every coupling amplitude 0.178 the plain fit recovers all 35 errors to 1e-6 prior standard deviations from noise-free data; at zero coupling without position errors the stated null direction maps below 1e-8 and is listed; with position errors exactly one relative singular value is below 1e-8, the listed direction maps below 1e-8 and the stated one above 1e-3; the regularized solver equals the closed-form posterior mean to 1e-8 | `tests/test_calibration.py` |
 | Calibration-limited bound | Fisher terms from numerical derivatives of every covariance; `stochastic_crb` for the true array | equal to 1e-5; with 10¹⁰ calibration snapshots the bound equals the known-array bound within 0.1 % (element-0 errors present); never below it | `test_calibration.py` |
 
+## 1a · Stage D2 checks (Track D; written 2026-12-31, not yet run)
+
+These tests exist; their results are recorded here once they have run.
+
+| Claim | Independent reference | What the test asserts | Where |
+|---|---|---|---|
+| Checkpoint folder rules | the file system after each step | an existing checkpoint is refused without `--resume`; `--resume` needs the same fingerprint; a folder without a readable fingerprint is refused | `tests/test_checkpoint.py` |
+| Atomic task files | a disk that fails during the sync | the old file stays complete; no `.tmp` is taken for a task; floats, NaN and infinity read back exactly | `test_checkpoint.py` |
+| Damaged task files | cut, foreign, invalid and moved files | each is renamed `.damaged`, reported, and its task runs again | `test_checkpoint.py` |
+| Progress line | a fake clock | the count and the time left, exactly | `test_checkpoint.py` |
+| Catalog | plan §5.10 | 348 cells (252 + 96), unique file-safe IDs, the 16 quick cells | `tests/test_doa_diagnostic.py` |
+| Scene | snapshots rebuilt by hand from the same streams | X = A √p S + N with the true array; separation exact; calibration by the rule | `test_doa_diagnostic.py` |
+| Common random numbers | two cells of a study | the same u and calibration captures; error draws scaled exactly (scale 2 = 4 × scale 0.5) | `test_doa_diagnostic.py` |
+| Method inputs | recording stand-ins for the estimators | each method gets its array model (ideal, plain, regularized, true) and the sample covariance; MUSIC 2 the forward-backward average | `test_doa_diagnostic.py` |
+| Bounds | a recording stand-in | prior s² Σ₁; at scale 0 the calibration-limited bound equals the Cramér-Rao bound | `test_doa_diagnostic.py` |
+| Data checks | planted anomalies in real cell tables | each check fails on its anomaly and passes on real data | `test_doa_diagnostic.py` |
+| Stop, kill and resume | an uninterrupted run | a stopped run, a killed run, a run with a damaged task file and a run on two workers give byte-identical files (except `performance.json`) | `test_doa_diagnostic.py` |
+| Metrics | a brute-force scan with SciPy's quantile (Wilson); all permutations (matching); hand-made tables (threshold); per-resample recomputation (bootstrap) | equal | `tests/test_doa_metrics.py` |
+| Analysis and gate | a synthetic run with closed-form metrics; the gate's limits | RMSE ratio exactly 2 with interval [2, 2]; planted outliers with their Wilson interval; the limits 1.5, 1.2 and 0.05 hold exactly at their edges; no gate on a partial, quick or other-seed run or on a failed data check; merged runs equal one run | `tests/test_doa_analysis.py` |
+| Figures | a synthetic `analysis.json` | each line reads the right cells; four valid PNG files; never overwritten | `tests/test_doa_figures.py` |
+
 ## 2 · Mutation checks
 
-A passing test suite proves little if the tests cannot fail. `python scripts/mutation_check.py` plants 71 deliberate bugs, one at a time (noise quadratic in bandwidth, a range exponent of 1/2, the original time-reversed matched filter, the original extra division by c in the Doppler phase, the original CFAR exponent, a mirrored array response, a wrong noise subspace, a missing factor of 2 in the bound, a wrong Brennan rule, a flipped Chan sign, and others) and checks that the tests notice. **All 71 are caught**: the 50 of version 0.3.0 and the 21 that stage D1 of Track D adds (array model, the model argument, B4 and B5, maximum likelihood, calibration and the bound). The D1 result was measured on 2026-12-31 on Linux with Python 3.13: 71 of 71 caught, the D1 tests 54 of 54 and the full suite 161 of 161. Three survived their first round and each led to a new test: the vital-sign peak interpolation sign (hidden by a very fine FFT grid; now tested on a coarse grid) the RLS forgetting factor (only the λ = 1 case was tested; now compared with exponentially weighted least squares), and the motion-search step sizes (now pinned to the residual-phase condition).
+A passing test suite proves little if the tests cannot fail. `python scripts/mutation_check.py` plants 100 deliberate bugs, one at a time (noise quadratic in bandwidth, a range exponent of 1/2, the original time-reversed matched filter, the original extra division by c in the Doppler phase, the original CFAR exponent, a mirrored array response, a wrong noise subspace, a missing factor of 2 in the bound, a wrong Brennan rule, a flipped Chan sign, and others) and checks that the tests notice. **71 have been run, and all 71 are caught**: the 50 of version 0.3.0 and the 21 that stage D1 of Track D adds (array model, the model argument, B4 and B5, maximum likelihood, calibration and the bound). The D1 result was measured on 2026-12-31 on Linux with Python 3.13: 71 of 71 caught, the D1 tests 54 of 54 and the full suite 161 of 161. Stage D2 adds 29 (checkpoint and resume, the diagnostic's scene, methods, bounds, data checks and publishing, the metrics, and the gate); they have not run yet. Three survived their first round and each led to a new test: the vital-sign peak interpolation sign (hidden by a very fine FFT grid; now tested on a coarse grid) the RLS forgetting factor (only the λ = 1 case was tested; now compared with exponentially weighted least squares), and the motion-search step sizes (now pinned to the residual-phase condition).
 
 ## 3 · Defects found in the original notebooks
 
@@ -112,3 +133,5 @@ A second, independent implementation of the calibration-limited bound, written a
 [`docs/RADAR_SIM_AUDIT.md`](RADAR_SIM_AUDIT.md) (2026-12-30) audits all 14 modules line by line. It checks every data generator against an independent reference, for example the two-source Cramér-Rao bound against a numerical Slepian-Bangs Fisher matrix (equal within 1.2e-10). Those probes are scratch scripts, not part of `pytest`. No finding changes a recorded result. The audit lists one modeling limitation (circulant clutter) and five edge cases, each with a fix that belongs in a later pull request.
 
 [`docs/TRACK_D_D1_AUDIT.md`](TRACK_D_D1_AUDIT.md) (2026-12-31) audits the code that stage D1 of Track D adds or changes.
+
+The audit of the stage D2 tools and of their `--quick` data (plan §5.1 item 5) follows the first test and quick run.

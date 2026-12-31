@@ -96,6 +96,39 @@ MUTATIONS = [
     ("calibration: bound angle derivative not Hermitian", S + "calibration.py", "derivs.append(term + term.conj().T)", "derivs.append(term)", ["calibration"]),
     ("calibration: capture derivative without the source power", S + "calibration.py", "dlist.append(pc * (e + e.conj().T))", "dlist.append(e + e.conj().T)", ["calibration"]),
     ("calibration: bound keeps the true array's powers on the reference model", S + "calibration.py", "p = p / np.outer(s, s.conj())", "p = p", ["calibration"]),
+    # Track D stage D2: checkpoint and resume.
+    ("checkpoint: an existing checkpoint is reused without --resume", S + "checkpoint.py", "if not resume:", "if False:", ["checkpoint"]),
+    ("checkpoint: resume accepts another fingerprint", S + "checkpoint.py", "if canonical_json(saved) != text:", "if False:", ["checkpoint"]),
+    ("checkpoint: writes go straight to the real file name", S + "checkpoint.py", 'temporary = path.with_name(path.name + ".tmp")', "temporary = path", ["checkpoint"]),
+    ("checkpoint: a damaged task file is not set aside", S + "checkpoint.py", "os.replace(path, target)", "target = path", ["checkpoint"]),
+    ("checkpoint: task files of another fingerprint are loaded", S + "checkpoint.py", 'elif record["fingerprint"] != self.digest:', "elif False:", ["checkpoint"]),
+    ("checkpoint: time left not divided by the tasks done", S + "checkpoint.py", "left = elapsed / done_now * (len(keys) - len(finished))", "left = elapsed * (len(keys) - len(finished))", ["checkpoint"]),
+    ("checkpoint: worker processes get two BLAS threads", S + "checkpoint.py", 'os.environ[name] = "1"', 'os.environ[name] = "2"', ["checkpoint"]),
+    ("checkpoint: outputs published without their check", S + "checkpoint.py", "    verify(partial)\n", "\n", ["checkpoint"]),
+    # Track D stage D2: the diagnostic's scene, methods, bounds, data checks and run.
+    ("doa_diagnostic: two sources a full separation from the center", S + "doa_diagnostic.py", "half = cell.separation_deg / 2.0", "half = cell.separation_deg", ["doa_diagnostic"]),
+    ("doa_diagnostic: signal amplitude p instead of sqrt(p)", S + "doa_diagnostic.py", "np.sqrt(power) * unit_s", "power * unit_s", ["doa_diagnostic"]),
+    ("doa_diagnostic: the oracle uses the ideal array", S + "doa_diagnostic.py", "return doa.ml_doa(r, true_model, k)", "return doa.ml_doa(r, IDEAL, k)", ["doa_diagnostic"]),
+    ("doa_diagnostic: calibrated ML uses the true array", S + "doa_diagnostic.py", 'calibrated = plain_model if name == "ml_plain" else reg_model', "calibrated = true_model", ["doa_diagnostic"]),
+    ("doa_diagnostic: calibrated MUSIC uses the true array", S + "doa_diagnostic.py", 'fitted = plain_model if name == "music_plain" else reg_model', "fitted = true_model", ["doa_diagnostic"]),
+    ("doa_diagnostic: MUSIC without forward-backward averaging", S + "doa_diagnostic.py", "r_fb = ar.forward_backward(r)", "r_fb = r", ["doa_diagnostic"]),
+    ("doa_diagnostic: bound prior scales with s instead of s^2", S + "doa_diagnostic.py", "prior = cell.scale**2 * SIGMA1", "prior = cell.scale * SIGMA1", ["doa_diagnostic"]),
+    ("doa_diagnostic: random streams depend on the cell", S + "doa_diagnostic.py", "streams = trial_streams(seed, cell.study, trial)", "streams = trial_streams(seed + len(cell.cell_id), cell.study, trial)", ["doa_diagnostic"]),
+    ("doa_diagnostic: data checks 100 times too lax", S + "doa_diagnostic.py", "CHECK_SE = 5.0", "CHECK_SE = 500.0", ["doa_diagnostic"]),
+    ("doa_diagnostic: checkpoint deleted before the outputs are published", S + "doa_diagnostic.py", "    publish(output_dir, write, verify, log=progress)\n", "    checkpoint.remove()\n    publish(output_dir, write, verify, log=progress)\n", ["doa_diagnostic"]),
+    # Track D stage D2: metrics and intervals.
+    ("doa_metrics: Wilson interval with the 90 % quantile", S + "doa_metrics.py", "WILSON_Z = 1.959964", "WILSON_Z = 1.644854", ["doa_metrics"]),
+    ("doa_metrics: an outlier rate of exactly 5 % counts as below the limit", S + "doa_metrics.py", "while i > 0 and rates[i - 1] < limit:", "while i > 0 and rates[i - 1] <= limit:", ["doa_metrics"]),
+    ("doa_metrics: estimates matched without sorting", S + "doa_metrics.py", "est = np.sort(np.asarray(estimates, dtype=float), axis=1)", "est = np.asarray(estimates, dtype=float)", ["doa_metrics"]),
+    ("doa_metrics: bound ratio as a mean of per-trial ratios", S + "doa_metrics.py", "return math.nan if b.sum() == 0 else math.sqrt(sq.sum() / b.sum())", "return math.nan if b.sum() == 0 else math.sqrt(float(np.mean(sq[b > 0] / b[b > 0])))", ["doa_metrics"]),
+    ("doa_metrics: bootstrap RMSE pairs the sums of different resamples", S + "doa_metrics.py", "return np.sqrt(_ratio_or_nan(counts @ sq, counts @ count.astype(float)))", "return np.sqrt(_ratio_or_nan(counts[::-1] @ sq, counts @ count.astype(float)))", ["doa_metrics"]),
+    ("doa_metrics: too few estimates is not an outlier", S + "doa_metrics.py", "too_few = np.asarray(found) < k", "too_few = np.asarray(found) < 0", ["doa_metrics"]),
+    ("doa_metrics: lower percentile one rank too high", S + "doa_metrics.py", "low = v[int(math.floor(alpha * v.size))]", "low = v[int(math.floor(alpha * v.size)) + 1]", ["doa_metrics"]),
+    # Track D stage D2: the gate (plan section 6).
+    ("doa_analysis: gate RMSE ratio limit 1.4 instead of 1.5", S + "doa_analysis.py", "GATE_RMSE_RATIO = 1.5", "GATE_RMSE_RATIO = 1.4", ["doa_analysis"]),
+    ("doa_analysis: gate lower limit 1.19 instead of 1.2", S + "doa_analysis.py", "GATE_RMSE_LOWER = 1.2", "GATE_RMSE_LOWER = 1.19", ["doa_analysis"]),
+    ("doa_analysis: gate outlier difference 4 points instead of 5", S + "doa_analysis.py", "GATE_RATE_DIFFERENCE = 0.05", "GATE_RATE_DIFFERENCE = 0.04", ["doa_analysis"]),
+    ("doa_analysis: the gate is read although a data check failed", S + "doa_analysis.py", "    if not all(check.passed for check in checks):\n", "    if False:\n", ["doa_analysis"]),
 ]
 
 

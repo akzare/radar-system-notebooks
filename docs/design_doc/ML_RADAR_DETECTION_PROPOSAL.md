@@ -2,8 +2,9 @@
 
 **Status:** revision 3 with Amendment 1, 2026-12-30. Simulator-only. This is
 the active plan: Track D, stages D1 and D2, then a decision gate. D1 is
-implemented (PR 1, 2026-12-31). D2's settings are frozen in §5.10
-(2026-12-31); nothing of D2 has run. No model is trained under this plan.
+implemented and verified (PR 1, 2026-12-31). D2's settings are frozen in
+§5.10 (2026-12-31), and its code and tests are written (PR 2); nothing of D2
+has run yet. No model is trained under this plan.
 
 **Inputs**, in order of precedence:
 

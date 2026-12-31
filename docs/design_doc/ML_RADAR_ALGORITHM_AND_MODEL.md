@@ -1,12 +1,14 @@
 # DOA estimation with array errors: algorithm and model
 
-**Status, 2026-12-30.** This document explains the models and algorithms of
+**Status, 2026-12-31.** This document explains the models and algorithms of
 Track D of the [ML plan](ML_RADAR_DETECTION_PROPOSAL.md).
 
-- Sections 3 and 4 describe code that exists today, in
+- Sections 3 and 4 describe the array code that existed before Track D, in
   [`radar_sim.array`](../../src/radar_sim/array.py).
-- Sections 5 to 9 describe what stages D1 and D2 will implement. None of it
-  is implemented yet.
+- Sections 5 to 8 describe stage D1 (array model, calibration, bounds,
+  maximum likelihood), verified on 2026-12-31.
+- Sections 9 and 10 describe stage D2 (the diagnostic, its metrics and the
+  gate). The code and its tests are written; nothing has been run yet.
 - Each phase updates this document with what it implemented (plan §2.2
   item 12).
 
@@ -219,39 +221,290 @@ over the K angles. P_A projects onto the span of the K steering vectors.
   spectrum (Bartlett, MUSIC) on the same kind of grid, each refined
   locally. MUSIC with an array model normalizes the null spectrum by ‖a‖².
 
-## 9. The diagnostic and the gate (planned, D2)
+## 9. The D2 diagnostic (implemented, D2: `doa_diagnostic`; not run yet)
 
-| Study | Array | Question |
+The diagnostic measures the eight methods of §1 in many conditions, with
+the frozen settings of plan §5.10 (benchmark version `d2-v1`). Changing any
+of them needs a new benchmark version.
+
+| Study | Array | Question | Cells |
+|---|---|---|---|
+| Study 1 | Perfect | Where does each method break down (threshold SNR)? | 252: SNR −20 to +20 dB in 2 dB steps × 20 or 200 snapshots × one source, or two 6.4° or 12.8° apart × center width ±2° or ±60° |
+| Study 2 | Errors of each type alone and all together, at scale 0.5, 1 and 2, plus scale 0 | What do the errors cost, after calibration? | 96: 16 conditions × SNR 0, 10 and 20 dB × one source, or two 12.8° apart; 100 snapshots; width ±60° |
+
+A cell has 1,000 trials. Its ID names its factors, for example
+`s1_c02_two06.4_k020_snr+00` (Study 1, width ±2°, two sources 6.4° apart,
+20 snapshots, 0 dB) or `s2_all_x1.0_two12.8_snr+10` (Study 2, all error
+types at scale 1, two sources 12.8° apart, 10 dB).
+
+### 9.1 One trial
+
+```mermaid
+flowchart TD
+    S["Five random streams<br/>from (study, trial)"] --> ANG["Angles: c = w u<br/>sources at c -/+ sep/2"]
+    S --> ERR["True array<br/>errors of the cell's types, times its scale"]
+    S --> SIG["Snapshots X = A sqrt(p) S + N<br/>R = X X^H / K"]
+    S --> CAL["Calibration captures<br/>-40, 0, +40 deg, 20 dB, 100 snapshots"]
+    ERR --> SIG
+    ERR --> CAL
+    CAL --> FITS["Plain fit and regularized fit"]
+    SIG --> M["8 methods, all on the same R"]
+    FITS --> M
+    ERR --> M
+    ERR --> B["Bounds: CRB, calibration-limited bound"]
+    M --> ROW["One row of the cell's table"]
+    B --> ROW
+```
+
+1. **Angles.** The center is c = w u, with u uniform on [−1, 1]. One source
+   sits at c; two sources at c − Δ/2 and c + Δ/2.
+2. **True array.** `draw_array_errors` with the cell's error types and
+   scale (§5). In Study 1 and at scale 0 it is the ideal array.
+3. **Snapshots.** Unit-power complex Gaussian signals (2 × 200) and noise
+   (8 × 200) are drawn. The cell uses the first k rows and the first K
+   columns: X = A(θ) √p S + σ N, with p the source power for the cell's SNR
+   and σ² = 1. Every method gets R̂ = X Xᴴ / K.
+4. **Calibration.** New captures of the true array in every trial, by the
+   calibration rule (plan §2.3), and both fits of §6. A fit that did not
+   converge is used as it is; its convergence flag is recorded.
+5. **Methods.** The eight estimates; each method's input covariance is
+   digested and compared with R̂'s digest.
+6. **Bounds.** Per source, in deg²: the Cramér-Rao bound for the true array,
+   and the calibration-limited bound with the prior s² Σ₁ of the scale under
+   test (plan §8 item 14). At scale 0 the two are the same.
+
+### 9.2 Random numbers
+
+Each trial has five named streams: angles, signals, noise, array errors and
+calibration. Stream j of trial t in study s is
+`default_rng(SeedSequence(20261231, spawn_key=(s, t, j)))`.
+
+- A stream depends only on the study, the trial and its name: never on the
+  cell, the order of the cells or the number of workers.
+- **Common random numbers.** Trial t of a study uses the same draws in every
+  cell; the cell only scales them or uses part of them:
+  - the same u in every cell, so c / w is the same;
+  - the same signals and noise, of which a cell uses the first source and
+    the first 20 or 100 of the 200 snapshots;
+  - the same error draws, scaled; switching a type off discards its draws
+    and changes no other draw (§5);
+  - the same calibration captures, so the same fits in every cell of a
+    condition (study, error set, scale).
+
+  Differences between SNRs, scales and error sets therefore come from the
+  factor, not from new luck. A data check confirms both points.
+
+### 9.3 Methods
+
+| No. | Method | Array model | Covariance |
+|---|---|---|---|
+| 1 | Bartlett | Ideal | R̂ |
+| 2 | MUSIC | Ideal | Forward-backward average of R̂ |
+| 3 | Maximum likelihood | Ideal | R̂ |
+| 4a, 4b | MUSIC | Plain fit, regularized fit | R̂ (forward-backward averaging needs an ideal array, plan §8 item 1) |
+| 5a, 5b | Maximum likelihood | Plain fit, regularized fit | R̂ |
+| 6 | Oracle: maximum likelihood | True array | R̂ |
+
+The searches use D1's defaults (§8). Method 5b is the classical side of the
+gate.
+
+### 9.4 The per-trial table
+
+One CSV per cell, one row per trial, floats written with their shortest
+exact text. Columns:
+
+| Columns | Content |
+|---|---|
+| `trial`, `true_0`, `true_1`, `center`, `inside_span` | Trial number, sorted true angles (NaN for a missing second source), center, every source within ±40° |
+| `signal_power_ratio`, `noise_power_ratio` | Realized powers of the unit draws used, over 1 |
+| `cal_rule_ok`, `cal_snr_ratio` | The captures follow the rule; mean of (λ₁ − σ̂²) / (p ‖a‖²) over the three captures |
+| `err_<type>_max`, `err_<type>_ms` | Largest magnitude and mean square of each error type of the true array (dB, deg, wavelength, \|c\|) |
+| `plain_*`, `reg_*` | Each fit: converged (0 or 1), residual evaluations, condition number, largest parameter error in prior standard deviations |
+| `crb_0`, `crb_1`, `clb_0`, `clb_1` | Both bounds per source (deg²) |
+| `input_digest`, `inputs_identical` | Digest of R̂; 1 if every method received it |
+| `<method>_found`, `<method>_0`, `<method>_1` | Number of estimates and the sorted estimates (NaN where none) |
+
+### 9.5 Data checks
+
+`report.md` opens with them, and the analysis recomputes them. A run passes
+a check if every cell passes it; the gate is not read on a run that fails
+one. T is the number of trials, k the number of sources, K the number of
+snapshots, s the scale and W the scale-1 range.
+
+| Check | Limit | Where the standard error comes from |
 |---|---|---|
-| Study 1 | Perfect | Where does each method break down (threshold SNR)? |
-| Study 2 | Errors of each type alone and all together, at four scales | What do the errors cost, after calibration? |
+| No NaN | None outside the padding; estimate slots filled exactly up to the number found; bounds finite and positive | — |
+| Angles | \|c\| ≤ w; separation equal to Δ to 1e-9°; mean of c / w within 5 SE of 0 | u uniform on [−1, 1] has variance 1/3, so SE = 1/√(3T) |
+| Realized SNR | Mean source and noise power ratios within 5 SE of 1 | \|z\|² of a unit complex Gaussian has mean 1 and variance 1; kKT source values give SE = 1/√(kKT), 8KT noise values SE = 1/√(8KT) |
+| Array errors | Zero for types that are off; for types that are on, every value within sW and the mean square within 5 SE of (sW)²/3 | x uniform on [−sW, sW] (or \|c\| on [0, sW]) has E x² = (sW)²/3 and var x² = 4(sW)⁴/45; M = 8 values per array (7 for coupling) give SE = (sW)² √(4/45) / √(MT) |
+| Calibration | Captures at −40°, 0°, +40° with 100 snapshots; mean ratio within 5 SE of 1 | The ratio is close to the capture's realized source power, the mean of 100 unit values; 300 values per trial give SE = 1/√(300T). The noise terms add a relative variance of about 2/(K p‖a‖²) ≈ 3·10⁻⁵ and a bias of about 10⁻⁴, small against 1.8·10⁻³ at T = 1,000 |
+| Identical inputs | Every method received R̂ | — |
+| Study 1 oracle | Equal to method 3 exactly: the true array is the ideal one | — |
+| Bounds | Calibration-limited bound ≥ Cramér-Rao bound (to 1e-9 relative), equal at scale 0 | Not knowing the errors can only lose information |
+| Common random numbers | c / w equal in every cell of a study (to 1e-12); fits equal in every cell of a condition | — |
 
-The gate (plan §6) asks whether calibrated maximum likelihood with the
-regularized fit is clearly worse than the calibration-limited bound, or
-has clearly more outliers than the oracle. The test uses scale 1 with every
-error type on. If the gate fails, the finding is that calibration plus
-maximum likelihood is enough. If it passes, classical joint estimation of
-angles and errors comes first, and only then a D3 plan.
+### 9.6 Checkpoint and resume (`checkpoint`)
 
-## 10. Roadmap and status
+A full run takes hours. Each finished cell is kept on disk at once, so a
+stop loses at most the cells that were running (plan §2.2 item 13).
+
+```mermaid
+flowchart TD
+    O{"Checkpoint folder<br/>exists?"} -->|no| N["Create it, write the fingerprint"]
+    O -->|yes, no --resume| R1["Refuse"]
+    O -->|yes, --resume| F{"Same fingerprint?"}
+    F -->|no| R2["Refuse"]
+    F -->|yes| L["Load finished cells;<br/>set damaged files aside"]
+    N --> RUN["Measure the missing cells;<br/>save each one at once"]
+    L --> RUN
+    RUN --> W["Write outputs to output.partial"]
+    W --> V["Read every file back and compare"]
+    V --> P["Rename output.partial to output"]
+    P --> D["Delete the checkpoint"]
+```
+
+- **Task.** One cell; about a minute at 1,000 trials.
+- **Fingerprint.** The run's `manifest.json`: settings, cells, seed, git
+  commit, a digest of the package source and the versions, and the command
+  without `--output`, `--workers` and `--resume`. No timestamps. Every task
+  file stores the fingerprint's digest and its own key.
+- **Atomic writes.** Each file is written to `<name>.tmp`, flushed, synced to
+  the disk and renamed over its real name; the folder is synced where the
+  system allows it. A rename is atomic, so a stop never leaves half a file
+  under a real name.
+- **Damaged files.** A task file that cannot be read, names another key or
+  fingerprint, or is incomplete is renamed `.damaged`, reported, and its
+  cell is measured again.
+- **Workers.** With more than one, cells run in processes started with
+  `spawn`, each with one BLAS thread (a multi-threaded BLAS may sum in
+  another order and change the last digits). The command-line process also
+  sets one thread before NumPy loads.
+- **Progress.** One line per finished cell: the count, the cell, method 5b's
+  and the oracle's outliers, the time so far and the time left (this
+  invocation's mean time per cell times the cells missing).
+
+**Why a resumed run is byte-identical.** A cell's result depends only on its
+own factors and its trials' streams. The outputs are computed only from the
+saved results, and the run uses the values as they read back from their
+task files, exactly as a resumed run loads them. No repeatable file holds a
+time; run times and memory go to `performance.json` only. The tests compare
+a stopped and resumed run, a killed and resumed run and a two-worker run
+with an uninterrupted one, file by file.
+
+## 10. Metrics, intervals and the gate (implemented, D2: `doa_metrics`, `doa_analysis`)
+
+### 10.1 Point metrics
+
+| Metric | Rule | Why |
+|---|---|---|
+| Matching | Sort the estimates and the true angles, then pair them | In one dimension this minimizes the total squared error (rearrangement inequality); a missing estimate sorts last |
+| Outlier | Any source's error above 6.4° in magnitude, a missing estimate, or fewer estimates than sources | 6.4° is half the broadside beamwidth |
+| Outlier rate | Outliers over trials, with the 95% Wilson score interval (z = 1.959964) | The Wilson interval stays inside [0, 1] and works at rates near 0 |
+| RMSE | √(Σe² / n) over the non-outlier trials, pooled over sources | |
+| Ratio to the bound | √(Σe² / ΣB) over the same trials and sources | Pooled: a mean of per-trial ratios would weight the trials with small bounds more |
+| Ratio to the oracle | RMSE over the oracle's RMSE, each over its own non-outlier trials | The cost of imperfect calibration; reported, not deciding |
+| Bias | Mean error over the non-outlier trials, pooled over sources | |
+| Ratio to the Cramér-Rao bound | As the ratio to the bound, with the known-array bound | For the sanity values of plan §5.8 |
+
+The Wilson interval is the set of rates p with |x/n − p| ≤ z √(p(1 − p)/n):
+centre (p̂ + z²/2n) / (1 + z²/n), half-width
+z √(p̂(1 − p̂)/n + z²/4n²) / (1 + z²/n).
+
+### 10.2 Paired bootstrap
+
+The intervals of RMSE, the ratios, the bias, the rate difference to the
+oracle and the threshold SNR come from one paired bootstrap over trials.
+
+- 2,000 resamples of the T trial numbers, drawn with replacement from seed
+  20261231, the same for every cell, method and SNR of the analysis.
+  Because trial t is the same scene everywhere (§9.2), a resample compares
+  methods, and SNRs, on the same scenes.
+- **Counts.** Row b of a 2,000 × T matrix C counts how often each trial was
+  drawn in resample b. Every statistic above is a ratio of sums over trials,
+  so its value in each resample is (C · per-trial sums) / (C · per-trial
+  counts): one matrix product, equal to recomputing the statistic on each
+  resampled set of trials (a test checks this).
+- **Interval.** The values of rank floor(0.025 B) = 50 and
+  ceil(0.975 B) − 1 = 1,949 (counted from 0) of the sorted resampled values.
+  Resamples where the statistic is undefined (no trial kept) are left out;
+  infinite thresholds are kept.
+
+### 10.3 Threshold SNR
+
+On each Study 1 curve (width, source set, snapshots) and for each method:
+walk down from +20 dB while the outlier rate stays below 5%. The threshold is
+the lowest SNR reached; "above +20 dB" if the rate at +20 dB is 5% or more,
+"at or below −20 dB" if it is below 5% everywhere. A rate of exactly 5% is
+not below 5%. The bootstrap applies the same rule to each resample's rate
+curve.
+
+### 10.4 Calibration, calibrated span and sanity values
+
+- **Calibration**, per condition: each fit's convergence rate with its
+  Wilson interval, and the 5th, 50th and 95th percentiles (nearest rank) of
+  its condition number and of its largest parameter error. The fits are the
+  same in every cell of a condition, so its first cell is used.
+- **Calibrated span**, for every cell of width ±60°: the share of trials
+  with every source inside ±40°, and method 5b's outlier rate and RMSE
+  inside and outside (plan §8 item 5). Outside the gate.
+- **Sanity values**: the measured values next to your probes of plan §5.8.
+  Nothing is tuned toward them.
+
+### 10.5 The gate
+
+On the six cells with every error type on at scale 1 (SNR 0, 10 and 20 dB,
+one source or two 12.8° apart), method 5b leaves room for ML in a cell if:
+
+- its RMSE ratio to the calibration-limited bound is at least 1.5 and the
+  lower end of its interval is above 1.2; or
+- its outlier rate is at least 0.05 above the oracle's and the lower end of
+  the interval of the difference is above 0.
+
+The gate passes if any cell has room. It is read only on a full run (all
+348 cells, 1,000 trials, seed 20261231, not `--quick`) whose data checks all
+pass; otherwise `analysis.md` says "Not read" and why, and gives no
+decision. Several runs (for example Study 1 and Study 2 run separately) are
+merged when their settings, code and versions are the same and no cell
+appears twice.
+
+### 10.6 Figures (`scripts/doa_figures.py`)
+
+| Figure | Shows |
+|---|---|
+| `fig1_outlier_rate_k020.png`, `fig1_outlier_rate_k200.png` | Study 1: outlier rate against SNR, one line per method; rows the center width, columns the source set; a dashed line at the 5% threshold rate |
+| `fig2_rmse_ratio_one.png`, `fig2_rmse_ratio_two12.8.png` | Study 2, all error types: RMSE over the oracle's (left) and over the calibration-limited bound (right) against the error scale, one row per SNR, log axis; dashed lines at 1 and at the gate's 1.5 |
+
+Each method keeps its color in every figure, and every plotted value is also
+in `analysis.md`.
+
+## 11. Roadmap and status
 
 | Phase | Content | Status |
 |---|---|---|
 | PR 0 | The plan, Amendment 1, the commands file and this document | Merged |
-| PR 1, stage D1 | §5 to §8 | Implemented on `track-d-d1-classical`, in review |
-| PR 2, stage D2 | §9 | Not started |
+| PR 1, stage D1 | §5 to §8 | Verified 2026-12-31 (54 D1 tests, 71 planted bugs caught); in review |
+| PR 2, stage D2 | §9 and §10 | Code and tests written on `track-d-d2-diagnostic`; not run yet |
 | Gate | Plan §6 | — |
 | D3 | A learned estimator | Only after a passed gate and your approval |
 
-## 11. Results so far
+## 12. Results so far
 
 - **Planning probe, 2026-12-30.** A noise-free probe of the calibration
   geometry found the null direction of §6 and the conditioning table in
   plan §4.6. It is a planning check; D1 recomputes it with tested code.
+- **D1, verified 2026-12-31** on another machine (Linux, Python 3.13): 54 of
+  54 D1 tests, 161 of 161 in the full suite, 71 of 71 planted bugs caught;
+  an independent version of the calibration-limited bound agrees to 3e-5.
+  The identifiability probe (20 draws, default seed) gave median condition
+  numbers of 50.7 (coupling only), 72.7 (all types) and 32.5 (every
+  |c| = 0.178), falling with the coupling limit from 8,750 at 0.001 to 55.6
+  at 0.178, and a singular fit at zero coupling in 20 of 20 draws
+  ([`VALIDATION.md`](../VALIDATION.md)).
+- **D2**: no run yet.
 - **Your probes** (plan §5.8) are for sanity only. Nothing is tuned toward
   them.
 
-## 12. Files
+## 13. Files
 
 | File | Content | Status |
 |---|---|---|
@@ -262,7 +515,12 @@ angles and errors comes first, and only then a D3 plan.
 | [`src/radar_sim/calibration.py`](../../src/radar_sim/calibration.py) | Calibration captures, both fits, conditioning, calibration-limited bound | D1 |
 | `tests/test_array_model.py`, `test_doa.py`, `test_calibration.py` | Their tests (plan §4) | D1 |
 | [`scripts/d1_identifiability.py`](../../scripts/d1_identifiability.py) | Noise-free identifiability probe (you run it) | D1 |
-| D2 modules | The diagnostic and its analysis | PR 2 |
+| [`src/radar_sim/checkpoint.py`](../../src/radar_sim/checkpoint.py) | Checkpoint and resume: fingerprint, atomic task files, worker pool, publishing | D2 |
+| [`src/radar_sim/doa_diagnostic.py`](../../src/radar_sim/doa_diagnostic.py) | The diagnostic: cells, trials, methods, bounds, data checks, outputs (`python -m radar_sim.doa_diagnostic`) | D2 |
+| [`src/radar_sim/doa_metrics.py`](../../src/radar_sim/doa_metrics.py) | Matching, outliers, Wilson intervals, pooled RMSE and ratios, the paired bootstrap, threshold SNR | D2 |
+| [`src/radar_sim/doa_analysis.py`](../../src/radar_sim/doa_analysis.py) | The analysis and the gate (`python -m radar_sim.doa_analysis`) | D2 |
+| [`scripts/doa_figures.py`](../../scripts/doa_figures.py) | The two figures of plan §5.7, from `analysis.json` | D2 |
+| `tests/test_checkpoint.py`, `test_doa_metrics.py`, `test_doa_diagnostic.py`, `test_doa_analysis.py`, `test_doa_figures.py` | Their tests, including stop, kill and resume | D2 |
 | [`ML_RADAR_DETECTION_PROPOSAL.md`](ML_RADAR_DETECTION_PROPOSAL.md) | The plan: phases, tests, gate | Active |
-| [`ML_RADAR_COMMANDS.md`](ML_RADAR_COMMANDS.md) | The commands you run | Setup and tests now |
+| [`ML_RADAR_COMMANDS.md`](ML_RADAR_COMMANDS.md) | The commands you run | D1 and D2 |
 | [`TRACK_D_REVIEW_BRIEF.md`](TRACK_D_REVIEW_BRIEF.md) | The review brief, verbatim | Recorded |

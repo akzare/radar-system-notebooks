@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+**Track D, stage D2 (classical diagnostic): code and tests, not yet run**, following plan section 5:
+- Plan: the settings of section 5.10 frozen before any run (benchmark `d2-v1`, 348 cells of 1,000 trials); a new requirement, checkpoint and resume for long runs (sections 2.2 item 13 and 5.9); every trial records whether each calibration fit converged.
+- New module `checkpoint`: one task per cell kept at once in `<output>.checkpoint/` (temporary file, fsync, rename) with a fingerprint of settings, seed, git commit and versions and no timestamps; refusals of an existing checkpoint without `--resume` and of another fingerprint; damaged task files renamed `.damaged` and measured again; spawned workers with one BLAS thread; one progress line per task with the time left; outputs written to `<output>.partial`, read back, then renamed, and only then the checkpoint deleted.
+- New module `doa_diagnostic` (`python -m radar_sim.doa_diagnostic`): Study 1 (threshold, perfect array) and Study 2 (array errors), eight methods, both bounds, common random numbers from `SeedSequence(seed, spawn_key=(study, trial, stream))`, one CSV per cell, `manifest.json`, `report.md` opening with the data checks, and `performance.json` for run times and memory, which are not repeatable. Options `--quick`, `--workers`, `--resume`, `--cells`.
+- New module `doa_metrics`: sorted matching, the outlier rule, Wilson intervals, pooled RMSE, bias and ratio to the bound, a count-based paired bootstrap and the threshold SNR.
+- New module `doa_analysis` (`python -m radar_sim.doa_analysis`): every metric with its interval, threshold curves, calibration and calibrated-span summaries, the sanity values of plan section 5.8 and the gate of section 6, read only on a full run whose data checks pass; it merges runs of the same experiment and writes `analysis.md` and `analysis.json` only.
+- New script `scripts/doa_figures.py`: the two figures of plan section 5.7.
+- Tests for all of it, including a run killed partway and resumed, a damaged task file, a wrong fingerprint and two workers, each compared byte for byte with an uninterrupted run; 29 more planted bugs (100 in total). None of it has run yet.
+- Docs: the D2 section and the long-run rules (WSL with `nohup`, `python3 -u`, keeping the PC awake, spotting a stall, resuming) in `ML_RADAR_COMMANDS.md`; the D2 sections of `ML_RADAR_ALGORITHM_AND_MODEL.md`.
+
 **Track D, stage D1 (classical estimators and array errors)**, following plan section 4:
 - New module `array_model`: an array with complex gain, axial position and reciprocal neighbor-coupling errors, a(θ) = G C a₀(θ; x + δ); derivatives with respect to the angle and the 35 calibration parameters; error draws in a fixed order (section 4.5); the scale-1 prior.
 - New module `doa`: multi-source peaks of any spectrum and deterministic maximum-likelihood DOA for 1 to 3 sources. Both find peaks on the ends of the −90° to +90° grid and treat the two ends as one direction when they are (audit B4), and no estimate leaves [−90°, 90°] (audit B5).
