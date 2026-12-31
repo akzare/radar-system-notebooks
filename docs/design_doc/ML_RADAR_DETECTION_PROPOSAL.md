@@ -1,8 +1,9 @@
 # ML-assisted radar processing: Track D plan
 
 **Status:** revision 3 with Amendment 1, 2026-12-30. Simulator-only. This is
-the active plan: Track D, stages D1 and D2, then a decision gate. Nothing in
-it is implemented yet. No model is trained under this plan.
+the active plan: Track D, stages D1 and D2, then a decision gate. D1 is
+implemented (PR 1, 2026-12-31). D2's settings are frozen in §5.10
+(2026-12-31); nothing of D2 has run. No model is trained under this plan.
 
 **Inputs**, in order of precedence:
 
@@ -141,6 +142,32 @@ The package keeps NumPy and SciPy as its only dependencies.
     explains, in plain words and equations, every model and algorithm of
     Track D, the words used, the files and the results so far. Each phase
     updates it with what it implemented.
+13. **Checkpoint and resume for long runs** (your requirement of
+    2026-12-31, after an interrupted 3-hour SerDes run lost all its data).
+    Every tool whose run takes more than a few minutes:
+    - splits the work into tasks (in D2, one task is one cell) and saves
+      each finished task at once: a temporary file, `fsync`, then a rename;
+    - keeps the tasks in `<output>.checkpoint/`, with a fingerprint of the
+      settings, the seed, the git commit and the versions, and no
+      timestamps;
+    - refuses an existing checkpoint without `--resume`, and refuses
+      `--resume` when the fingerprint differs. Otherwise only the missing
+      tasks run;
+    - derives every random stream from cell and trial numbers, never from
+      the order of the tasks or the number of workers, so a resumed run
+      gives byte-identical results;
+    - writes run times and memory, which are not repeatable, to a separate
+      file that is not part of that comparison;
+    - writes the final outputs to a temporary folder, checks them, renames
+      the folder, and only then deletes the checkpoint;
+    - prints one line per finished task with the count and the time left,
+      gives each worker one BLAS thread, and has a `--workers` option.
+
+    Tests kill a run partway, resume it and compare the result with an
+    uninterrupted run. They also cover a damaged task file and a wrong
+    fingerprint, with planted bugs. The long-run rules for you (WSL with
+    `nohup`, `python3 -u`, keeping the PC awake, spotting a stall,
+    resuming) are in [`ML_RADAR_COMMANDS.md`](ML_RADAR_COMMANDS.md).
 
 ### 2.3 Calibration rule
 
@@ -682,6 +709,128 @@ tool. Both are package modules (names proposed):
 - **Claude's analysis** of your run reads the analysis tool's output. When
   Claude reruns the tool, it writes with `--output` to a scratch folder
   outside the repository, never into the recorded run.
+- **Long runs** (§2.2 item 13). The measurement tool keeps every finished
+  cell in `<output>.checkpoint/`; after a stop, the same command with
+  `--resume` measures only the missing cells, and the result is
+  byte-identical to an uninterrupted run, except for `performance.json`.
+  The commands file gives the rules for running it.
+- **Calibration convergence.** Every trial records whether each of its two
+  fits converged (you saw the plain fit fail in about 1 of 250 trials). The
+  analysis reports the rate per condition. A fit that did not converge is
+  used as it is.
+
+### 5.10 Frozen settings (2026-12-31)
+
+This section is the first commit of PR 2 (§5.2). You accepted the planning
+values of §8 items 5 to 11 and 14 on 2026-12-31. Everything below is fixed
+before any run. Benchmark version: **`d2-v1`**, recorded in every output.
+
+**Scene**
+
+| Setting | Value |
+|---|---|
+| Array | 8 elements, half-wavelength spacing, known source count |
+| Noise | Complex white Gaussian, power σ² = 1 per element |
+| SNR | p / σ² per source and per element; every source has the same power p |
+| Sources | Uncorrelated complex Gaussian signals; no coherent sources (§8 item 10) |
+| Center angle | c = w u with u uniform on [−1, 1]; w = 2° or 60° (§5.5, §5.6) |
+| Two sources | θ₁ = c − Δ/2 and θ₂ = c + Δ/2, with Δ = 6.4° or 12.8° |
+| Calibration | New calibration data in every trial of both studies, by the rule of §2.3. Both fits run in every trial. In Study 1 they fit a perfect array, so the calibrated methods pay only for calibration noise and, with the plain fit, for its null direction (§4.6) |
+| Array errors (Study 2) | Drawn in every trial (§4.5) |
+
+**Cells.** One cell is one combination of the factors below; one task of the
+measurement tool is one cell.
+
+| Study | Factors | Cells |
+|---|---|---|
+| 1 | SNR −20 to +20 dB in 2 dB steps (21) × snapshots 20 and 200 × sources (one; two, 6.4° apart; two, 12.8° apart) × center width 2° and 60° | 252 |
+| 2 | Errors (gain, phase, position, coupling, all) × scale 0.5, 1 and 2, plus scale 0 once (no errors) × SNR 0, 10 and 20 dB × sources (one; two, 12.8° apart); 100 snapshots; center width 60° | 96 |
+
+- **Trials per cell:** 1,000 (§8 item 8), 348,000 in total. If the
+  `--quick` timing rules this out, a separate commit with its reason
+  changes it before the full run.
+- **Quick mode** (`--quick`, not for analysis): 10 trials per cell in 16
+  cells. Study 1: width 2°, SNR 0 and 10 dB, both snapshot counts, all
+  three source sets. Study 2: all errors at scale 1, and scale 0; 10 dB;
+  both source sets.
+
+**Random numbers** (§2.2 item 5). Each trial has five named streams, in this
+order: angles, source signals, noise, array errors, calibration data. Stream
+j of trial t in study s comes from `SeedSequence(seed, spawn_key=(s, t, j))`,
+with the root seed 20261231. New streams get new numbers at the end.
+
+- So a stream depends only on the study, the trial number and its name,
+  never on the order of the cells or the number of workers.
+- **Common random numbers across cells:** trial t of a study uses the same
+  draws in every cell. The cell only scales them (SNR, error scale) or uses
+  part of them (the first source, the first 20 of 200 snapshots, the error
+  types that are on). Differences between SNRs, scales and conditions
+  therefore come from the factor, not from new luck, as between methods.
+  Cells are still evaluated, and the gate decided, cell by cell.
+- Every method of a trial gets the same sample covariance.
+
+**Methods** (§5.4). The searches use D1's defaults: spectrum peaks on a 0.2°
+grid, maximum likelihood on a 0.5° grid, both refined within ±0.5° in
+0.005° steps, at most 20 alternating passes. The regularized fit uses the
+scale-1 prior Σ₁ and the noise weights sᵢ² (§4.6).
+
+**Bounds.** The stochastic Cramér-Rao bound for the true array, and the
+calibration-limited bound with the prior of the scale under test,
+s² Σ₁, for all four error types (§8 item 14). At scale 0, including all of
+Study 1, the calibration-limited bound is the Cramér-Rao bound for the true
+array.
+
+**Metrics** (§5.7):
+
+| Metric | Definition |
+|---|---|
+| Matching | Estimates and true angles both sorted: this minimizes the total squared error (§8 item 6) |
+| Error | Estimate minus true angle, in degrees |
+| Outlier | Any source's error above 6.4° in magnitude, or fewer estimates than sources |
+| Outlier rate | Its fraction of the trials; 95% Wilson score interval, z = 1.959964 (§8 item 7) |
+| Threshold SNR | The lowest SNR of the grid from which the outlier rate is below 5% at that SNR and every higher one; "above +20 dB" if the rate at +20 dB is 5% or more, "at or below −20 dB" if it is below 5% everywhere (§8 item 11) |
+| RMSE | √(Σe² / n) over the non-outlier trials, pooled over sources |
+| Ratio to the bound | √(Σe² / ΣB) over the same non-outlier trials and sources, B the calibration-limited bound |
+| Ratio to the oracle | RMSE over RMSE of the oracle, each over its own non-outlier trials |
+| Bias | Mean error over the non-outlier trials, pooled over sources |
+| Intervals of RMSE, ratios, rate differences and the threshold SNR | Paired bootstrap over trials: 2,000 resamples, 95% percentile interval, resampling seed 20261231; the same resampled trials for every method and SNR of a study |
+| Calibration | Each fit's convergence rate (Wilson interval) and the 5th, 50th and 95th percentiles of its condition number, per condition |
+| Calibrated span | The share of trials with every source inside ±40°, and method 5b's outlier rate and RMSE separately for those trials and for the rest (§8 item 5), outside the gate |
+| Runtime | Wall time per estimate for each method, each calibration fit and each bound, per cell, in `performance.json` (§8 item 9) |
+| Peak memory | `tracemalloc` peak per method, in a separate short pass after the main run: one trial of a two-source cell of each study, in `performance.json` |
+
+The gate (§6) is unchanged. It needs a full run: every cell, 1,000 trials,
+no `--quick`, and every data check passed.
+
+**Data checks.** `report.md` and the analysis compute them per cell from the
+run's own data. A run passes a check if every cell passes it. T is the
+number of trials, k the number of sources, K the number of snapshots, s
+the error scale, and SE a standard error.
+
+| Check | Limit |
+|---|---|
+| No NaN | None outside the padding (the second true angle of one source; estimate slots beyond the number found); every bound finite and positive |
+| Angles | \|c\| ≤ w; the separation equals Δ to 1e-9°; the mean of c / w within 5 SE of 0, SE = 1/√(3T) |
+| Realized SNR | Mean realized source power over p within 5 SE of 1, SE = 1/√(kKT); mean realized noise power over σ² within 5 SE of 1, SE = 1/√(8KT) |
+| Array errors | Zero in Study 1, at scale 0 and for every type that is off. For each type that is on: every value within s times its range, and the mean square within 5 SE of (sW)²/3, SE = (sW)² √(4/45) / √(MT), W the scale-1 range, M = 8 values per array (7 for coupling) |
+| Calibration | Every trial's captures at −40°, 0° and +40° with 100 snapshots; the mean of (λ₁ − σ̂²) / (p‖a‖²) over captures and trials within 5 SE of 1, SE = 1/√(300T) |
+| Identical inputs | Every method of every trial received the same sample covariance (a digest of it, compared in the trial) |
+| Study 1 oracle | The oracle's estimates equal those of method 3 exactly, because the true array is the ideal one |
+| Bounds | The calibration-limited bound is at least the Cramér-Rao bound (to 1e-9, relative), and equal to it at scale 0 |
+
+**Outputs** of `python -m radar_sim.doa_diagnostic`, in the run folder:
+
+| File | Content | Repeatable |
+|---|---|---|
+| `manifest.json` | Benchmark version, settings, cells, seed, git commit, a digest of the package source, versions, the command without `--output`, `--workers` or `--resume` | Yes |
+| `report.md` | The data checks first, the fits' convergence, then the outlier rate of every method in every cell | Yes |
+| `cells/<cell>.csv` | One row per trial: true angles, the estimates of all 8 methods, both bounds, both fits' convergence, condition number and error, the data-check quantities | Yes |
+| `performance.json` | Run times, peak memory, the commands and workers used | No: excluded from the byte-identical comparison |
+
+**Checkpoint and resume** (§2.2 item 13). One task is one cell (about a
+minute at 1,000 trials). The fingerprint is `manifest.json`. A damaged task
+file is renamed `.damaged`, reported, and measured again. The analysis tool
+reads the finished run folder only.
 
 ## 6. Decision gate after D2
 
@@ -742,7 +891,7 @@ A D3 plan would also have to settle:
 ## 8. Open points
 
 Points that the brief leaves open, with their status. On 2026-12-30 you
-decided items 1 to 4 and 12, and the center angle of item 5 (Appendix A).
+decided items 1 to 4 and 12, and the center angle of item 5 (Appendix A); on 2026-12-31 item 13, and items 5 to 11 and 14 (§5.10).
 Each open item has a planning value that stands until the phase shown
 decides it.
 
@@ -752,16 +901,16 @@ decides it.
 | 2 | D2 shows the bound for the true array, but D1's list does not extend `stochastic_crb` | D1 adds the array model to `stochastic_crb`, tested against numerical derivatives. The default stays unchanged | Decided 2026-12-30 |
 | 3 | Coupling: reciprocal or not | Reciprocal (§4.5). Non-reciprocal coupling cannot be identified from three captures when positions are fitted too. Even reciprocal coupling cannot be told apart from position errors at zero coupling (§4.6) | Decided 2026-12-30 |
 | 4 | Which error types the calibration fits | All four, in every condition and in Study 1, by both fits (§4.6): the calibration does not know which errors are present | Decided 2026-12-30 (Amendment 1 A) |
-| 5 | Source angles | **Center angle:** Study 2 uniform over ±60°; Study 1 uniform over ±2° (main result) and ±60° (second result). **Planning, for the rest:** equal powers and uncorrelated sources, the same draw for every method. Also reported, outside the gate: whether every source lay inside the calibrated span (±40°). The 6.4° outlier limit is defined at broadside, so it is stricter near ±60°, where the beam is wider. It is the same for every method | Center angle decided 2026-12-30 (Amendment 1 D); the rest in PR 2, first commit |
-| 6 | Matching estimates to sources | The permutation with the smallest total squared error | PR 2 |
-| 7 | Interval methods | Wilson score intervals for rates; a paired bootstrap over trials (2,000 resamples) for ratios, differences and the threshold SNR | PR 2 |
-| 8 | Trials per cell | 1,000, about ±1.4 percentage points at a 5% rate, unless the `--quick` timing rules it out | PR 2 |
-| 9 | Runtime and memory | Wall time per estimate, with the calibration timed separately. Peak memory from `tracemalloc`, in a separate short pass so that it does not slow the main run | PR 2 |
-| 10 | Coherent sources | None in D2, because the brief's studies have none, so spatial smoothing is not used there. D1's tests cover coherent sources | PR 2 |
-| 11 | Threshold outside the grid | Reported as "above +20 dB" or "at or below −20 dB" | PR 2 |
+| 5 | Source angles | **Center angle:** Study 2 uniform over ±60°; Study 1 uniform over ±2° (main result) and ±60° (second result). **Planning, for the rest:** equal powers and uncorrelated sources, the same draw for every method. Also reported, outside the gate: whether every source lay inside the calibrated span (±40°). The 6.4° outlier limit is defined at broadside, so it is stricter near ±60°, where the beam is wider. It is the same for every method | Center angle decided 2026-12-30 (Amendment 1 D); the rest decided 2026-12-31 (§5.10) |
+| 6 | Matching estimates to sources | The permutation with the smallest total squared error | Decided 2026-12-31 (§5.10) |
+| 7 | Interval methods | Wilson score intervals for rates; a paired bootstrap over trials (2,000 resamples) for ratios, differences and the threshold SNR | Decided 2026-12-31 (§5.10) |
+| 8 | Trials per cell | 1,000, about ±1.4 percentage points at a 5% rate, unless the `--quick` timing rules it out | Decided 2026-12-31 (§5.10) |
+| 9 | Runtime and memory | Wall time per estimate, with the calibration timed separately. Peak memory from `tracemalloc`, in a separate short pass so that it does not slow the main run | Decided 2026-12-31 (§5.10) |
+| 10 | Coherent sources | None in D2, because the brief's studies have none, so spatial smoothing is not used there. D1's tests cover coherent sources | Decided 2026-12-31 (§5.10) |
+| 11 | Threshold outside the grid | Reported as "above +20 dB" or "at or below −20 dB" | Decided 2026-12-31 (§5.10) |
 | 12 | D2 needs multi-source estimates from the Bartlett and MUSIC spectra, which the brief's D1 list lacks | D1 adds them (§4.2) | Decided 2026-12-30 |
 | 13 | Nuisance parameters of the calibration-limited bound | Each calibration capture and the trial have their own unknown source powers and noise power | Decided 2026-12-31 |
-| 14 | The prior inside the calibration-limited bound at scales other than 1. The gate uses scale 1 only, where the two readings agree | The prior of the scale under test. At scale 0 the errors are known to be zero, so the bound equals `stochastic_crb` for the true array | PR 2, first commit |
+| 14 | The prior inside the calibration-limited bound at scales other than 1. The gate uses scale 1 only, where the two readings agree | The prior of the scale under test. At scale 0 the errors are known to be zero, so the bound equals `stochastic_crb` for the true array | Decided 2026-12-31 (§5.10) |
 | 15 | The step after a passed gate: classical joint estimation of angles and array errors (Amendment 1 C) | Its method, and the criterion that decides whether a D3 plan follows, are fixed in its own plan before its run | Only if the gate passes |
 
 ## 9. What the repository has today
