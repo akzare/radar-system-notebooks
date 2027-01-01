@@ -16,8 +16,8 @@ hardware claim.
 - Statements about the repository describe it at `d33083e` (v0.3.0).
 - The Track D material that remains here (verdict item 7, its rows in §2
   and §3.1, and §14–§17) is the revision-2 version, kept for the record.
-- A track restarts only with your approval. Its gates are then reviewed
-  against the Track D findings and fixed again before any run.
+- A track restarts only with the author's approval. Its gates are then
+  reviewed against the Track D findings and fixed again before any run.
 
 **Inputs:**
 
@@ -527,7 +527,7 @@ S2 and the calibrated-stress scenes. If item 5 fails, the result is
 
 ## 10. Roadmap
 
-One small branch and PR per stage. The user runs the long data commands,
+One small branch and PR per stage. The author runs the long data commands,
 which are documented in `docs/design_doc/COMMANDS.md` once the first tool
 exists.
 
@@ -760,7 +760,7 @@ presented as detection performance.
   predictive-maintenance problem (warning lead time at a false-alarm
   budget), and it would use that repository's file-based exchange.
 
-## 16. Decisions for you
+## 16. Decisions for the author
 
 1. **Track D planning values (§11.2):** accept the 8-element array, the
    priors and the array-error ranges for stage D1?

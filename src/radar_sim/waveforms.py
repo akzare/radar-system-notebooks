@@ -168,7 +168,8 @@ def peak_sidelobe_db(x, mainlobe_halfwidth: int) -> float:
 
     Returns
     -------
-    The peak sidelobe level in dB (negative when the sidelobes are lower than the peak).
+    The peak sidelobe level in dB (negative when the sidelobes are lower than the peak). ValueError if the
+    main lobe covers every sample, so that no sidelobe is left (audit B6).
     """
     # Magnitudes of the samples.
     a = np.abs(np.asarray(x))
@@ -177,6 +178,9 @@ def peak_sidelobe_db(x, mainlobe_halfwidth: int) -> float:
     # Mask that keeps every sample outside the main lobe.
     mask = np.ones(a.size, dtype=bool)
     mask[max(peak - mainlobe_halfwidth, 0) : peak + mainlobe_halfwidth + 1] = False
+    # No sample outside the main lobe: there is no sidelobe to measure (audit B6).
+    if not mask.any():
+        raise ValueError(f"mainlobe_halfwidth = {mainlobe_halfwidth} covers all {a.size} samples, so no sidelobe is left")
     # Largest remaining magnitude relative to the peak, in dB of amplitude (20 log10).
     return float(20 * np.log10(a[mask].max() / a[peak]))
 

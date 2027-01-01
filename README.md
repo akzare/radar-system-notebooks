@@ -32,7 +32,7 @@ git clone https://github.com/akzare/radar-system-notebooks.git
 cd radar-system-notebooks
 python -m pip install -e ".[dev,notebooks]"
 python -m pytest -q                    # unit tests and notebook execution
-python scripts/mutation_check.py       # plants 111 bugs and checks the tests notice
+python scripts/mutation_check.py       # plants 117 bugs and checks the tests notice
 python examples/overview_figure.py     # regenerate the figure above
 ```
 
@@ -42,7 +42,7 @@ from radar_sim import array as ar
 
 r = ar.sample_covariance(ar.simulate_snapshots(8, 0.5, [10.0, 14.0], [100.0, 100.0], 1.0, 100))
 angles = np.linspace(-90, 90, 3601)
-print(ar.pick_peaks(ar.music_spectrum(r, 0.5, angles, 2), angles, 2))   # two sources 4 degrees apart
+print(ar.pick_peaks(ar.music_spectrum(r, 0.5, angles, 2), angles, 2, wrap=True))   # two sources 4 degrees apart; wrap: at d = 0.5, -90 and +90 are one direction
 ```
 
 ## Modules (`src/radar_sim/`)
@@ -91,7 +91,7 @@ An educational, signal-processing-level model: idealized waveforms, point target
 ## Documentation
 
 * [`docs/VALIDATION.md`](docs/VALIDATION.md): how the results are checked, and the defects found in the originals and in this package's first versions
-* [`docs/RADAR_SIM_AUDIT.md`](docs/RADAR_SIM_AUDIT.md): line-by-line audit of the package and its data generators, with the open findings
+* [`docs/RADAR_SIM_AUDIT.md`](docs/RADAR_SIM_AUDIT.md): line-by-line audit of the package and its data generators, with its findings (B2 to B6 fixed on 2027-01-01, B1 open)
 * [`docs/TRACK_D_FINDING.md`](docs/TRACK_D_FINDING.md): the Track D result, no useful room for ML in the tested conditions, with its limits
 * [`docs/TRACK_D_D1_AUDIT.md`](docs/TRACK_D_D1_AUDIT.md) and [`docs/TRACK_D_D2_AUDIT.md`](docs/TRACK_D_D2_AUDIT.md): the audits of Track D's stages D1 and D2, the second with the quick run's data rebuilt independently
 * [`docs/MODEL_AND_LIMITS.md`](docs/MODEL_AND_LIMITS.md): assumptions and what is not modeled

@@ -79,39 +79,70 @@ def go_so_factor(n_half: int, pfa: float, kind: str) -> float:
     Parameters
     ----------
     n_half : int
-        Reference cells on each side of the cell under test.
+        Reference cells on each side of the cell under test, at least 1.
     pfa : float
-        Design false-alarm probability.
+        Design false-alarm probability, 0 < pfa < 1.
     kind : str
         "go" (greatest-of) or "so" (smallest-of).
 
     Returns
     -------
-    alpha such that the threshold gives exactly pfa in exponential noise. The root search is bracketed
-    to 1e-3 <= alpha <= 1e3.
+    alpha such that the threshold gives exactly pfa in exponential noise. The root is searched in
+    1e-3 <= alpha <= 1e3 first, which holds every factor used in this repository. Very small windows at
+    low Pfa need more (audit B2: SO with one cell per side needs about 2e6 at Pfa = 1e-6); the search then
+    continues upward, to at most 1e15. A factor outside 1e-3 .. 1e15 raises ValueError.
     """
     # Only the two variants are defined.
     if kind not in ("go", "so"):
         raise ValueError('kind must be "go" or "so"')
+    # At least one cell per side, and pfa a probability (audit B2: clear errors instead of SciPy's).
+    if n_half < 1 or not 0.0 < pfa < 1.0:
+        raise ValueError("require n_half >= 1 and 0 < pfa < 1")
     # The mean of n unit-exponential cells is Gamma distributed, shape n and scale 1 / n.
     dist = stats.gamma(a=n_half, scale=1.0 / n_half)  # mean of n_half unit-exponential cells
     # Upper integration limit: 40 standard deviations above the mean, where the density is negligible.
     upper = dist.mean() + 40.0 * dist.std()
+    # Density of M: 2 F f for the maximum (GO) and 2 (1 - F) f for the minimum (SO) of two independent means.
+    if kind == "go":
+        weight = lambda m: 2.0 * dist.cdf(m) * dist.pdf(m)  # noqa: E731
+    else:
+        weight = lambda m: 2.0 * dist.sf(m) * dist.pdf(m)  # noqa: E731
 
     def pfa_of(alpha):
         """False-alarm probability of the threshold alpha * M, averaged over the distribution of M."""
-        # Pfa = E[exp(-alpha M)], M = max (GO) or min (SO) of the two half-window means
-        # Density of M: 2 F f for the maximum and 2 (1 - F) f for the minimum of two independent means.
-        if kind == "go":
-            weight = lambda m: 2.0 * dist.cdf(m) * dist.pdf(m)  # noqa: E731
-        else:
-            weight = lambda m: 2.0 * dist.sf(m) * dist.pdf(m)  # noqa: E731
+        # Pfa = E[exp(-alpha M)], M = max (GO) or min (SO) of the two half-window means.
         # P(cell > alpha m) = exp(-alpha m) for a unit-exponential cell, averaged over m.
         value, _ = integrate.quad(lambda m: np.exp(-alpha * m) * weight(m), 0.0, upper, limit=400, epsabs=0.0, epsrel=1e-11)
         return value
 
-    # Solve log Pfa(alpha) = log pfa; the floor 1e-300 keeps the logarithm finite.
-    return float(optimize.brentq(lambda a: np.log(max(pfa_of(a), 1e-300)) - np.log(pfa), 1e-3, 1e3, xtol=1e-12))
+    def excess(alpha):
+        """log Pfa(alpha) - log pfa: it falls as alpha grows and is zero at the factor sought."""
+        # The floor 1e-300 keeps the logarithm finite.
+        return np.log(max(pfa_of(alpha), 1e-300)) - np.log(pfa)
+
+    # The usual bracket: when it holds the root, solve log Pfa(alpha) = log pfa there, as always.
+    if excess(1e3) <= 0.0 <= excess(1e-3):
+        return float(optimize.brentq(excess, 1e-3, 1e3, xtol=1e-12))
+    # A factor below 1e-3 would mean a pfa close to 1, of no use for detection.
+    if excess(1e-3) < 0.0:
+        raise ValueError(f"pfa = {pfa} is too high for {kind.upper()} CFAR with n_half = {n_half}: the factor would be below 1e-3")
+
+    # The factor is above 1e3 (audit B2). There exp(-alpha m) is too narrow for the integral above, so this
+    # integral runs over t = alpha m instead, where the integrand is smooth; beyond t = 750, exp(-t) is zero.
+    def excess_large(alpha):
+        """log Pfa(alpha) - log pfa, with Pfa = the integral over t of exp(-t) times the weight at t / alpha, over alpha."""
+        value, _ = integrate.quad(lambda t: np.exp(-t) * weight(t / alpha) / alpha, 0.0, min(alpha * upper, 750.0), limit=400, epsabs=0.0, epsrel=1e-11)
+        # The same floor as above.
+        return np.log(max(value, 1e-300)) - np.log(pfa)
+
+    # Raise the upper end of the bracket tenfold until the root lies below it.
+    high = 1e4
+    while excess_large(high) > 0.0:
+        high *= 10.0
+        if high > 1e15:
+            raise ValueError(f"pfa = {pfa} is too low for {kind.upper()} CFAR with n_half = {n_half}: the factor would exceed 1e15")
+    # The lower end 1e2 is safely below the root, even where the two integrals differ by rounding near 1e3.
+    return float(optimize.brentq(excess_large, 1e2, high, xtol=1e-12))
 
 
 def _windows(n: int, n_train: int, n_guard: int):

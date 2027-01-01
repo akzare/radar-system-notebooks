@@ -1,3 +1,5 @@
+import math
+
 import numpy as np
 import pytest
 from scipy import stats
@@ -102,3 +104,39 @@ def test_invalid_arguments_raise():
         cfar_1d(np.ones(100), 4, 1, 1e-3, kind="median")
     with pytest.raises(ValueError):
         required_snr_db(0.9, 1e-6, "swerling9")
+
+
+def _go_so_pfa_series(n_half, alpha, kind):
+    """Pfa of GO or SO CFAR in closed form (Gandhi and Kassam, 1988), independent of the numerical integral.
+
+    With z = 1 / (2 + alpha / n), the terms 2 C(n - 1 + j, j) z^(n + j) for j < n sum to the Pfa of SO, and
+    the terms for j >= n to the Pfa of GO (all of them to 2 (1 + alpha / n)^-n). Both are positive series, so
+    no cancellation spoils a small Pfa.
+    """
+    z = 1.0 / (2.0 + alpha / n_half)
+    term = 2.0 * z**n_half
+    terms = []
+    for j in range(n_half + 5000):
+        terms.append(term)
+        term *= (n_half + j) / (j + 1) * z
+    return math.fsum(terms[:n_half]) if kind == "so" else math.fsum(terms[n_half:])
+
+
+def test_go_so_factors_match_the_closed_form_also_for_very_small_windows():
+    # Audit B2: SO with 1 or 2 cells per side and GO with 1 need a factor above 1e3 at Pfa = 1e-6 (SO with one
+    # cell already at 1e-3). The search stopped at 1e3, and SciPy's bare sign error reached the user.
+    for n_half, pfa, kind in [(1, 1e-6, "so"), (2, 1e-6, "so"), (1, 1e-6, "go"), (1, 1e-3, "so"), (3, 1e-6, "so"), (12, 1e-3, "go"), (12, 1e-3, "so")]:
+        alpha = go_so_factor(n_half, pfa, kind)
+        assert abs(_go_so_pfa_series(n_half, alpha, kind) / pfa - 1.0) < 1e-9, (n_half, pfa, kind)
+    # One cell per side in closed form: Pfa = 2 / (2 + alpha) for SO and 2 / ((1 + alpha)(2 + alpha)) for GO.
+    assert go_so_factor(1, 1e-6, "so") == pytest.approx(2.0 / 1e-6 - 2.0, rel=1e-9)
+    assert go_so_factor(1, 1e-6, "go") == pytest.approx((math.sqrt(1.0 + 8.0 / 1e-6) - 3.0) / 2.0, rel=1e-9)
+    # A factor outside the search, or an invalid argument: a clear error.
+    with pytest.raises(ValueError, match="too high"):
+        go_so_factor(12, 0.9999, "go")
+    with pytest.raises(ValueError, match="too low"):
+        go_so_factor(1, 1e-16, "so")
+    with pytest.raises(ValueError, match="n_half"):
+        go_so_factor(0, 1e-3, "go")
+    with pytest.raises(ValueError, match="pfa"):
+        go_so_factor(12, 1.5, "so")

@@ -269,10 +269,10 @@ def test_the_report_opens_with_the_gate(full_analysis):
     assert all(len(re.findall(r"(?<!\\)\|", line)) == 4 for line in table)
     # The fits' times get their own table, once per condition.
     assert "The fits, once per condition:" in text
-    # Audit C1 is stated as a known limit of methods 1, 2, 4a and 4b, before the studies' tables.
+    # The known limits follow the data checks and precede the studies' tables; the current version has none.
     assert text.index("## Data checks") < text.index("## Known limits") < text.index("## Study 1")
     limits = text.split("## Known limits", 1)[1].split("\n## ", 1)[0]
-    assert "Audit C1 (open), methods 1, 2, 4a and 4b:" in limits and "the gate is not affected" in limits
+    assert "None known for this benchmark version." in limits
 
 
 def test_a_failed_data_check_keeps_the_gate_unread(tmp_path):
@@ -332,7 +332,7 @@ def test_a_run_of_another_benchmark_or_with_missing_rows_is_refused(tmp_path):
     manifest = json.loads((other / "manifest.json").read_text(encoding="utf-8"))
     manifest["benchmark_version"] = "d2-v0"
     (other / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-    with pytest.raises(ValueError, match="is not a d2-v2 run"):
+    with pytest.raises(ValueError, match="is not a run of radar_sim.doa_diagnostic with benchmark d2-v2 or d2-v3"):
         da.analyze([other])
 
 
@@ -384,3 +384,19 @@ def test_main_writes_only_its_two_files_and_never_overwrites(tmp_path, capsys):
     assert da.main([str(run), "--output", str(out)]) == 0
     assert sorted(p.name for p in out.iterdir()) == ["analysis.json", "analysis.md"]
     assert _snapshot(run) == after
+
+
+def test_a_d2_v2_run_is_read_and_its_report_states_audit_c1(tmp_path):
+    """The recorded main run is d2-v2, made before the audit C1 fix; d2-v3 differs from it only in that fix."""
+    assert da.BENCHMARK_VERSIONS == ("d2-v2", "d2-v3") and dd.BENCHMARK_VERSION == "d2-v3"
+    assert set(da.KNOWN_LIMITS) == set(da.BENCHMARK_VERSIONS)
+    run = _write_run(tmp_path / "run", _gate_cells())
+    manifest = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
+    manifest["benchmark_version"] = "d2-v2"
+    (run / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    a = da.analyze([run])
+    assert a["benchmark_version"] == "d2-v2"
+    # C1 is stated for methods 1, 2, 4a and 4b of a d2-v2 run, with the note that the run predates the fix.
+    limits = da.render_markdown(a).split("## Known limits", 1)[1].split("\n## ", 1)[0]
+    assert "Audit C1, methods 1, 2, 4a and 4b: this d2-v2 run was made before the C1 fix." in limits
+    assert "the gate is not affected" in limits and "Benchmark d2-v3 has the fix." in limits

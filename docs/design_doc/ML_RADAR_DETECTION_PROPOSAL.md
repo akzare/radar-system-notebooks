@@ -7,7 +7,9 @@ implemented and verified (PR 1, 2026-12-31). D2's settings are frozen in
 run was made on 2027-01-01, and the gate failed** (§6, Result): no useful
 room for ML in the tested conditions
 ([`TRACK_D_FINDING.md`](../TRACK_D_FINDING.md)). D3 does not start. No
-model is trained under this plan.
+model is trained under this plan. The audit fixes B2 to B6 and C1 followed
+on 2027-01-01, after the main run (§5.1 item 5); the recorded `d2-v2`
+results were made before the C1 fix.
 
 **Inputs**, in order of precedence:
 
@@ -19,9 +21,9 @@ model is trained under this plan.
    stages D1 and D2 only" (2026-12-30). Where this plan and the brief
    disagree, the brief wins. Where the brief leaves a detail open, §8 lists
    it with a planning value.
-3. Your working rules of 2026-12-30, taken from serdes-simulator: comments,
-   code in modules, audits, run folders, a commands file, an analysis tool
-   and an algorithm document (§2.2 items 6, 7 and 9 to 12).
+3. The author's working rules of 2026-12-30, taken from serdes-simulator:
+   comments, code in modules, audits, run folders, a commands file, an
+   analysis tool and an algorithm document (§2.2 items 6, 7 and 9 to 12).
 4. Revision 2 of this plan (2026-12-29). Its Tracks A, B and C moved
    unchanged to [`DEFERRED_TRACKS.md`](DEFERRED_TRACKS.md).
 5. This repository at `d33083e` (v0.3.0).
@@ -89,7 +91,7 @@ The package keeps NumPy and SciPy as its only dependencies.
 ### 2.2 Working rules
 
 1. **One branch and one PR per phase,** into `main`. Claude does not merge
-   and does not push. You push each branch and open its PR.
+   and does not push. The author pushes each branch and opens its PR.
 2. **New simulator terms are off by default.** With all of them off, outputs
    are bit-identical to today's `array` functions. A test proves it with
    exact equality (`np.array_equal`), not with a tolerance.
@@ -118,9 +120,9 @@ The package keeps NumPy and SciPy as its only dependencies.
 7. **Who runs what.** Claude runs unit tests, the mutation check, `--quick`
    smoke runs (the brief) and noise-free probes of a few seconds. Every
    command that generates data for analysis is listed, with its estimated
-   time, in [`ML_RADAR_COMMANDS.md`](ML_RADAR_COMMANDS.md), and you run it.
-   Each run writes to its own new folder under `data\track_d\`. When a run
-   is done, Claude analyzes it on your request.
+   time, in [`ML_RADAR_COMMANDS.md`](ML_RADAR_COMMANDS.md), and the author
+   runs it. Each run writes to its own new folder under `data\track_d\`.
+   When a run is done, Claude analyzes it on the author's request.
 8. **Fixed limits.** Settings and limits are fixed and committed before the
    run that tests them, and never changed after seeing its results.
    Negative results are reported plainly.
@@ -146,7 +148,7 @@ The package keeps NumPy and SciPy as its only dependencies.
     explains, in plain words and equations, every model and algorithm of
     Track D, the words used, the files and the results so far. Each phase
     updates it with what it implemented.
-13. **Checkpoint and resume for long runs** (your requirement of
+13. **Checkpoint and resume for long runs** (the author's requirement of
     2026-12-31, after an interrupted 3-hour SerDes run lost all its data).
     Every tool whose run takes more than a few minutes:
     - splits the work into tasks (in D2, one task is one cell) and saves
@@ -169,7 +171,7 @@ The package keeps NumPy and SciPy as its only dependencies.
 
     Tests kill a run partway, resume it and compare the result with an
     uninterrupted run. They also cover a damaged task file and a wrong
-    fingerprint, with planted bugs. The long-run rules for you (WSL with
+    fingerprint, with planted bugs. The rules for long runs (WSL with
     `nohup`, `python3 -u`, keeping the PC awake, spotting a stall,
     resuming) are in [`ML_RADAR_COMMANDS.md`](ML_RADAR_COMMANDS.md).
 
@@ -188,22 +190,22 @@ training arrays. Those are other draws, never the array under test.
 
 ```mermaid
 flowchart TD
-  P0["PR 0: this plan"] --> A0{"You approve"}
+  P0["PR 0: this plan"] --> A0{"The author approves"}
   A0 --> P1["PR 1, stage D1: estimators, array model, array errors, calibration, bounds"]
-  P1 --> A1{"Tests, mutation check and audit pass; you approve"}
+  P1 --> A1{"Tests, mutation check and audit pass; the author approves"}
   A1 --> F2["PR 2, stage D2, first commit: settings and limits frozen in this plan"]
   F2 --> T2["D2 tool and its audit; Claude runs --quick only"]
-  T2 --> U2["You run the full diagnostic"]
+  T2 --> U2["The author runs the full diagnostic"]
   U2 --> G{"Gate after D2, on the full run"}
   G -->|fails| S["Stop. Finding: calibration plus maximum likelihood is enough"]
   G -->|passes| J["Name the cells with room; first test classical joint estimation of angles and array errors"]
   J --> D3["Only then propose a D3 plan"]
-  D3 --> A3{"Your approval"}
+  D3 --> A3{"The author's approval"}
 ```
 
-| Phase | Branch (proposed) | Content | Claude runs | You do | Exit |
+| Phase | Branch (proposed) | Content | Claude runs | The author does | Exit |
 |---|---|---|---|---|---|
-| PR 0 | `track-d-pr0-plan` | This plan with Amendment 1, the brief, Tracks A–C moved | Link check | Review, push, open the PR | Your approval |
+| PR 0 | `track-d-pr0-plan` | This plan with Amendment 1, the brief, Tracks A–C moved | Link check | Review, push, open the PR | The author's approval |
 | PR 1 (D1) | `track-d-d1-classical` | §4 | Tests, mutation check, a noise-free identifiability probe, the audit | Review, push, open the PR | §4.8 |
 | PR 2 (D2) | `track-d-d2-diagnostic` | §5 | Tests, `--quick`, the audit | The full run | The gate (§6) |
 | D3 | — | §7, context only | — | Approve a plan, or stop | — |
@@ -226,7 +228,7 @@ flowchart TD
   1. what changed, with the test and mutation-check results;
   2. anything that contradicts the brief or this plan;
   3. for PR 2: the exact full-run command and its estimated time;
-  4. after you send the full-run output: the gate result and a
+  4. after the author sends the full-run output: the gate result and a
      recommendation.
 
 ## 4. Stage D1 (PR 1): classical estimators and array errors
@@ -276,8 +278,8 @@ the highest peaks of a full-field spectrum, each refined locally, as
 D2 tool calls only tested estimators.
 
 Two findings of [`RADAR_SIM_AUDIT.md`](../RADAR_SIM_AUDIT.md) apply to the
-new searches (your decision of 2026-12-31). Both are tested, with planted
-bugs:
+new searches (the author's decision of 2026-12-31). Both are tested, with
+planted bugs:
 
 - **B4:** the multi-source search and maximum likelihood find peaks at the
   ends of the −90° to +90° grid. At half-wavelength spacing on an ideal
@@ -287,7 +289,9 @@ bugs:
   the field of view.
 
 `pick_peaks` and `music_doa_single` keep their old behavior by default; a
-later PR fixes them. D1 also adds the two-source Slepian-Bangs check of
+later PR fixes them. Done 2027-01-01: `pick_peaks` counts the grid ends
+(with the keyword `wrap` for ends that are one direction), and
+`music_doa_single` clips its fine grid with or without a model. D1 also adds the two-source Slepian-Bangs check of
 `stochastic_crb` as a permanent test.
 
 ### 4.3 Maximum-likelihood DOA
@@ -523,6 +527,7 @@ angles, errors, source powers and noise power.
     A3, with an explicit ideal model `music_doa_single` clips its fine grid
     (B5), so near ±90° it can differ from `model=None`; A4, a model with
     errors overrides the `spacing_wavelengths` argument without a check.
+    A3 was resolved by that PR's B5 fix on 2027-01-01; A4 is still open.
 - The identifiability report (noise-free, per error combination) and the
   conditioning against coupling strength (§4.6) are in the PR description
   and in [`VALIDATION.md`](../VALIDATION.md).
@@ -559,22 +564,26 @@ number of sources (§10).
        the code comment;
      - C4: the analysis refuses a cell file whose trials are not 0 to
        T − 1 in order, because the paired bootstrap matches trials by row.
-   - Open, for the PR with audit B2 to B6:
+   - Left for the PR with audit B2 to B6:
      - C1: `spectrum_doa` can return the edge of its ±0.5° refinement
        window on the slope of a stronger peak (methods 1, 2, 4a and 4b; 1
        of 260 Bartlett estimates in the quick run). `analysis.md` states it
-       as a known limit of those methods.
+       as a known limit of those methods. **Fixed 2027-01-01** in that PR,
+       after the main run, as benchmark `d2-v3` (not run). The `d2-v2`
+       results were made before the fix and are kept; the analysis states
+       C1 for them.
      - C2: `ml_doa`'s one-angle-at-a-time refinement can stop on a ridge,
        seen only with the nearly singular plain fit, in outlier trials.
+       Still open.
 6. The D2 section of [`ML_RADAR_COMMANDS.md`](ML_RADAR_COMMANDS.md), with
    the time estimated from `--quick`, and the D2 part of
    [`ML_RADAR_ALGORITHM_AND_MODEL.md`](ML_RADAR_ALGORITHM_AND_MODEL.md).
-7. You run the full diagnostic and the analysis tool. **Done 2027-01-01:**
-   `data\track_d\d2-v2` at commit `360ea34`, 2.31 hours with 6 workers,
-   every data check passed.
-8. On your request, Claude checks the run's data checks, analyzes the
-   output and records the result against the gate (§6): in PR 2 if it is
-   still open, otherwise in a small follow-up PR. **Done 2027-01-01, in
+7. The author runs the full diagnostic and the analysis tool. **Done
+   2027-01-01:** `data\track_d\d2-v2` at commit `360ea34`, 2.31 hours with
+   6 workers, every data check passed.
+8. On the author's request, Claude checks the run's data checks, analyzes
+   the output and records the result against the gate (§6): in PR 2 if it
+   is still open, otherwise in a small follow-up PR. **Done 2027-01-01, in
    PR 2:** the gate fails (§6, Result).
 
 ### 5.2 First commit: freeze the settings
@@ -671,7 +680,7 @@ Figures:
 
 ### 5.8 Sanity check
 
-Your rough probes, for sanity only. Do not tune toward them.
+The author's rough probes, for sanity only. Do not tune toward them.
 
 | Source | Setting | Value |
 |---|---|---|
@@ -694,7 +703,7 @@ tool. Both are package modules (names proposed):
 | `python -m radar_sim.doa_analysis` | Measures nothing. Reads one or more run folders and computes the metrics, the intervals and the gate | `analysis.md` and `analysis.json`, in the run folder or in `--output`. It changes nothing else |
 | `scripts/doa_figures.py` | Draws the two figures of §5.7 from `analysis.json` | PNG files in `--output` |
 
-- **Reusable.** You can rerun the analysis tool on any run folder. Its
+- **Reusable.** The analysis tool can be rerun on any run folder. Its
   metric and interval functions are importable and tested against
   independent references:
   - a brute-force binomial computation for the intervals;
@@ -729,7 +738,7 @@ tool. Both are package modules (names proposed):
     add its two files.
   - Data for any later ML training or verification is made the same way: by
     a tool and a command in the commands file, into its own folder.
-- **Claude's analysis** of your run reads the analysis tool's output. When
+- **Claude's analysis** of a run reads the analysis tool's output. When
   Claude reruns the tool, it writes with `--output` to a scratch folder
   outside the repository, never into the recorded run.
 - **Long runs** (§2.2 item 13). The measurement tool keeps every finished
@@ -739,16 +748,16 @@ tool. Both are package modules (names proposed):
   byte-identical to an uninterrupted run, except for `performance.json`.
   The commands file gives the rules for running it.
 - **Calibration convergence.** Every trial records whether each of its two
-  fits converged (you saw the plain fit fail in about 1 of 250 trials). The
-  analysis reports the rate per condition. A fit that did not converge is
+  fits converged (the author saw the plain fit fail in about 1 of 250
+  trials). The analysis reports the rate per condition. A fit that did not converge is
   used as it is.
 
 ### 5.10 Frozen settings (2026-12-31)
 
-This section is the first commit of PR 2 (§5.2). You accepted the planning
-values of §8 items 5 to 11 and 14 on 2026-12-31. Everything below is fixed
-before any run. Benchmark version: **`d2-v2`**, recorded in every output
-(`d2-v1` until the change of 2026-12-31 at the end of this section).
+This section is the first commit of PR 2 (§5.2). The author accepted the
+planning values of §8 items 5 to 11 and 14 on 2026-12-31. Everything below
+is fixed before any run. Benchmark version: **`d2-v2`**, recorded in every
+output (`d2-v1` until the change of 2026-12-31 at the end of this section).
 
 **Scene**
 
@@ -922,7 +931,7 @@ How the gate is read:
 | Result | Next step |
 |---|---|
 | Fails | Recommend stopping, and draft the finding "calibration plus maximum likelihood is enough" |
-| Passes | Name the cells with room. Then, first, test classical joint estimation of the angles and the array errors, in its own PR, with its criterion fixed before its run (§8 item 15). Only then propose a D3 plan. D3 does not start without your approval |
+| Passes | Name the cells with room. Then, first, test classical joint estimation of the angles and the array errors, in its own PR, with its criterion fixed before its run (§8 item 15). Only then propose a D3 plan. D3 does not start without the author's approval |
 
 ### Result (2027-01-01): the gate fails
 
@@ -940,9 +949,10 @@ Read on the full main run `data\track_d\d2-v2` (benchmark `d2-v2`, commit
 
 - **Neither rule is met in any cell.** Methods 5b and 6 had no outliers in
   these cells.
-- **The gate was recomputed twice from the raw CSV files**, by you and by
-  an independent script. All six ratios, outlier rates and decisions match
-  ([`VALIDATION.md`](../VALIDATION.md) §5c).
+- **The gate was recomputed twice from the raw CSV files**, by a
+  separately written script and by an independent script. All six ratios,
+  outlier rates and decisions match ([`VALIDATION.md`](../VALIDATION.md)
+  §5c).
 - **The next step follows the table above.** The finding "calibration plus
   maximum likelihood is enough" is written as
   [`TRACK_D_FINDING.md`](../TRACK_D_FINDING.md): no useful room for ML in
@@ -972,8 +982,8 @@ A D3 plan would also have to settle:
 
 ## 8. Open points
 
-Points that the brief leaves open, with their status. On 2026-12-30 you
-decided items 1 to 4 and 12, and the center angle of item 5 (Appendix A); on 2026-12-31 item 13, and items 5 to 11 and 14 (§5.10).
+Points that the brief leaves open, with their status. On 2026-12-30 the
+author decided items 1 to 4 and 12, and the center angle of item 5 (Appendix A); on 2026-12-31 item 13, and items 5 to 11 and 14 (§5.10).
 Each open item has a planning value that stands until the phase shown
 decides it.
 
@@ -1031,9 +1041,10 @@ Missing, and added by D1:
 - Partially correlated and coherent sources in the diagnostic.
 - Classical joint estimation of angles and array errors: the first step if
   the gate passes (§6), before any D3 plan.
-- Any learned estimator, until the gate passes and you approve a D3 plan.
-  This includes revision 2's raw-snapshot input comparison and its hybrid
-  in which a network proposes angles for maximum likelihood to refine.
+- Any learned estimator, until the gate passes and the author approves a
+  D3 plan. This includes revision 2's raw-snapshot input comparison and its
+  hybrid in which a network proposes angles for maximum likelihood to
+  refine.
 - Planar and wideband DOA.
 - Tracks A, B and C: [`DEFERRED_TRACKS.md`](DEFERRED_TRACKS.md).
 
@@ -1047,15 +1058,15 @@ Missing, and added by D1:
 | A benchmark prior: 1–3 sources over ±60°, 10–1,000 snapshots, correlation 0–1, an unknown-count variant | Study 1 and Study 2 (§5.5, §5.6), with a known count; Study 1's main result near broadside | Brief; Amendment 1 D |
 | Calibrated variants, with unspecified calibration data | The calibration rule (§2.3); a plain and a regularized fit (§4.6) | Brief; Amendment 1 A |
 | The stochastic bound for an ideal array | Also the calibration-limited bound (§4.7) | Amendment 1 B |
-| Working rules from serdes-simulator | Also: inline comments, code in modules rather than notebooks, an audit before each exit, run folders, a commands file, a separate analysis tool and an algorithm document (§2.2) | Your rules of 2026-12-30 |
+| Working rules from serdes-simulator | Also: inline comments, code in modules rather than notebooks, an audit before each exit, run folders, a commands file, a separate analysis tool and an algorithm document (§2.2) | The author's rules of 2026-12-30 |
 | D1 with MDL and AIC counting | D1 with calibration; counting deferred | Brief |
 | Learned estimators: two hybrids, a direct MLP, a raw-snapshot comparison | D3 context: a calibration MLP and a direct covariance MLP | Brief |
 
 ## Appendix A. Amendment 1, 2026-12-30
 
-You sent this on 2026-12-30. It is recorded verbatim, except for its closing
-paragraph, which gave instructions for committing PR 0. It amends the brief.
-Where the two differ, the amendment wins.
+The author sent this on 2026-12-30. It is recorded verbatim, except for its
+closing paragraph, which gave instructions for committing PR 0. It amends
+the brief. Where the two differ, the amendment wins.
 
 - Its items 1 to 3 are §8 items 1 to 3; its item 4 is §8 item 12.
 - Its section numbers (§4.6, §6, §8 item 4) refer to this plan.

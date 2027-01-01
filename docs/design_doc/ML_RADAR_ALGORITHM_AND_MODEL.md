@@ -11,6 +11,10 @@ Track D of the [ML plan](ML_RADAR_DETECTION_PROPOSAL.md).
   gate), benchmark `d2-v2`. Its main run was made on 2027-01-01, and the
   gate failed: no useful room for ML in the tested conditions
   ([`TRACK_D_FINDING.md`](../TRACK_D_FINDING.md)). D3 does not start.
+- The audit fixes of 2027-01-01 (B2 to B6 and C1) change `pick_peaks` and
+  `music_doa_single` (§4) and the spectrum refinement (§8). The C1 fix
+  makes the benchmark `d2-v3`, which has not been run; the recorded
+  `d2-v2` results were made before it.
 - Each phase updates this document with what it implemented (plan §2.2
   item 12).
 
@@ -95,7 +99,10 @@ is R = A P Aᴴ + σ² I, where P is the source covariance.
 `music_doa_single` searches the full field of view (−90° to +90°) on a
 coarse grid and then refines around the best point. Its test checks that
 its RMSE lies within 0.9 to 1.15 of the bound at 10 dB
-([`VALIDATION.md`](../VALIDATION.md)).
+([`VALIDATION.md`](../VALIDATION.md)). Since the audit fixes of
+2027-01-01 its fine grid stays inside [−90°, 90°] (B5), and `pick_peaks`
+also counts maxima on the grid ends, with the keyword `wrap` joining the
+two ends when they are one direction (B4).
 
 ## 5. Array model and array errors (implemented, D1: `array_model`)
 
@@ -233,6 +240,13 @@ over the K angles. P_A projects onto the span of the K steering vectors.
 - **Spectrum peaks.** `spectrum_doa` takes the highest local maxima of any
   spectrum (Bartlett, MUSIC) on the same kind of grid, each refined
   locally. MUSIC with an array model normalizes the null spectrum by ‖a‖².
+- **Refinement to a local maximum (audit C1, fixed 2027-01-01).**
+  `window_peak` takes the largest value of the local window, unless it lies
+  on an open edge of the window, where the spectrum continues beyond it.
+  There it is on the slope of a higher neighbouring peak, so the highest
+  local maximum inside the window is taken instead, or the coarse peak if
+  there is none. Before the fix the largest value was taken even on an
+  open edge; benchmark `d2-v2` has that behaviour.
 
 ## 9. The D2 diagnostic (implemented, D2: `doa_diagnostic`; main run 2027-01-01)
 
@@ -241,6 +255,9 @@ the frozen settings of plan §5.10 (benchmark version `d2-v2`). Changing any
 of them needs a new benchmark version. `d2-v2` replaced `d2-v1` on
 2026-12-31, before any full run: the fits use `trf` (§6) and run once per
 condition (§9.6), and the data check "Fits repeatable" was added (§9.5).
+`d2-v3` (2027-01-01, not run) differs from `d2-v2` only in the C1 fix of
+the spectrum refinement (§8), which changes methods 1, 2, 4a and 4b. The
+recorded runs are `d2-v2`.
 
 | Study | Array | Question | Cells |
 |---|---|---|---|
@@ -488,8 +505,8 @@ curve.
 - **Calibrated span**, for every cell of width ±60°: the share of trials
   with every source inside ±40°, and method 5b's outlier rate and RMSE
   inside and outside (plan §8 item 5). Outside the gate.
-- **Sanity values**: the measured values next to your probes of plan §5.8.
-  Nothing is tuned toward them.
+- **Sanity values**: the measured values next to the author's probes of
+  plan §5.8. Nothing is tuned toward them.
 
 ### 10.5 The gate
 
@@ -508,11 +525,13 @@ decision. Several runs (for example Study 1 and Study 2 run separately) are
 merged when their settings, code and versions are the same and no cell
 appears twice.
 
-After the data checks, `analysis.md` states the benchmark's known limits
-(`doa_analysis.KNOWN_LIMITS`). For `d2-v2` that is audit C1: the spectrum
-refinement of methods 1, 2, 4a and 4b can return the edge of its ±0.5°
-window on the slope of a stronger peak. The gate's method 5b uses the
-maximum-likelihood search and is not affected.
+After the data checks, `analysis.md` states the known limits of the run's
+benchmark version (`doa_analysis.KNOWN_LIMITS`). For `d2-v2` that is audit
+C1: the spectrum refinement of methods 1, 2, 4a and 4b can return the edge
+of its ±0.5° window on the slope of a stronger peak, and the run was made
+before the fix. The gate's method 5b uses the maximum-likelihood search
+and is not affected. `d2-v3` has the fix and no known limit. The analysis
+(`d2-analysis-v3`) reads both versions.
 
 ### 10.6 Figures (`scripts/doa_figures.py`)
 
@@ -531,6 +550,7 @@ in `analysis.md`.
 | PR 0 | The plan, Amendment 1, the commands file and this document | Merged |
 | PR 1, stage D1 | §5 to §8 | Verified 2026-12-31 (54 D1 tests, 71 planted bugs caught); merged (#3) |
 | PR 2, stage D2 | §9 and §10 | Benchmark `d2-v2` on `track-d-d2-diagnostic`: tests, planted bugs and the quick run passed 2026-12-31. Audit 2027-01-01 ([`TRACK_D_D2_AUDIT.md`](../TRACK_D_D2_AUDIT.md)): four findings, none high; C3 and C4 fixed the same day, C1 and C2 left for the PR with audit B2 to B6. Main run 2027-01-01 (2.31 h with 6 workers), every data check passed |
+| Audit fixes | B2 to B6 ([`RADAR_SIM_AUDIT.md`](../RADAR_SIM_AUDIT.md)) and C1 | 2027-01-01, after the main run: a test and a planted bug each (117 in total). Benchmark `d2-v3` (C1), not run |
 | Gate | Plan §6 | Failed 2027-01-01: method 5b within 1.26 times the calibration-limited bound, no outliers ([`TRACK_D_FINDING.md`](../TRACK_D_FINDING.md)) |
 | D3 | A learned estimator | Not started: the gate failed |
 
@@ -574,20 +594,23 @@ in `analysis.md`.
     - the regularized calibration fit avoids the plain fit's near-singular
       cases;
     - errors grow 1.5 to 3 times outside the calibrated ±40°.
-- **Your probes** (plan §5.8) are for sanity only. Nothing is tuned toward
-  them.
+- **Audit fixes, 2027-01-01** (B2 to B6 and C1, after the main run). The
+  `d2-v2` results above were made before the C1 fix and were not rerun.
+  The fix changes methods 1, 2, 4a and 4b only (benchmark `d2-v3`).
+- **The author's probes** (plan §5.8) are for sanity only. Nothing is
+  tuned toward them.
 
 ## 13. Files
 
 | File | Content | Status |
 |---|---|---|
-| [`src/radar_sim/array.py`](../../src/radar_sim/array.py) | Steering vectors, spectra, covariance tools, the stochastic bound | D1 adds the optional array model |
+| [`src/radar_sim/array.py`](../../src/radar_sim/array.py) | Steering vectors, spectra, covariance tools, the stochastic bound | D1 adds the optional array model; audit fixes B4 and B5 (2027-01-01) |
 | [`tests/test_array.py`](../../tests/test_array.py) | Its tests against closed forms | Exists |
 | [`src/radar_sim/array_model.py`](../../src/radar_sim/array_model.py) | Array model, its derivatives, error draws, prior | D1 |
-| [`src/radar_sim/doa.py`](../../src/radar_sim/doa.py) | Spectrum peaks, maximum-likelihood DOA, grid ends | D1 |
+| [`src/radar_sim/doa.py`](../../src/radar_sim/doa.py) | Spectrum peaks, maximum-likelihood DOA, grid ends | D1; audit fix C1 (2027-01-01) |
 | [`src/radar_sim/calibration.py`](../../src/radar_sim/calibration.py) | Calibration captures, both fits, conditioning, calibration-limited bound | D1 |
 | `tests/test_array_model.py`, `test_doa.py`, `test_calibration.py` | Their tests (plan §4) | D1 |
-| [`scripts/d1_identifiability.py`](../../scripts/d1_identifiability.py) | Noise-free identifiability probe (you run it) | D1 |
+| [`scripts/d1_identifiability.py`](../../scripts/d1_identifiability.py) | Noise-free identifiability probe (the author runs it) | D1 |
 | [`src/radar_sim/checkpoint.py`](../../src/radar_sim/checkpoint.py) | Checkpoint and resume: fingerprint, atomic task files, worker pool, publishing | D2 |
 | [`src/radar_sim/doa_diagnostic.py`](../../src/radar_sim/doa_diagnostic.py) | The diagnostic: cells, trials, methods, bounds, data checks, outputs (`python -m radar_sim.doa_diagnostic`) | D2 |
 | [`src/radar_sim/doa_metrics.py`](../../src/radar_sim/doa_metrics.py) | Matching, outliers, Wilson intervals, pooled RMSE and ratios, the paired bootstrap, threshold SNR | D2 |
@@ -595,5 +618,5 @@ in `analysis.md`.
 | [`scripts/doa_figures.py`](../../scripts/doa_figures.py) | The two figures of plan §5.7, from `analysis.json` | D2 |
 | `tests/test_checkpoint.py`, `test_doa_metrics.py`, `test_doa_diagnostic.py`, `test_doa_analysis.py`, `test_doa_figures.py` | Their tests, including stop, kill and resume | D2 |
 | [`ML_RADAR_DETECTION_PROPOSAL.md`](ML_RADAR_DETECTION_PROPOSAL.md) | The plan: phases, tests, gate | Active |
-| [`ML_RADAR_COMMANDS.md`](ML_RADAR_COMMANDS.md) | The commands you run | D1 and D2 |
+| [`ML_RADAR_COMMANDS.md`](ML_RADAR_COMMANDS.md) | The commands the author runs | D1 and D2 |
 | [`TRACK_D_REVIEW_BRIEF.md`](TRACK_D_REVIEW_BRIEF.md) | The review brief, verbatim | Recorded |

@@ -31,6 +31,9 @@ data generators produce the statistics they state (table below).
 - **Three edge cases (B2 to B4) should raise clear errors.** B4 and B5 also
   concern the angle search that Track D's PR 1 builds next to `array.py`.
 - **Four docstrings were wrong (B7).** This branch corrects them.
+- **Status, 2027-01-01:** B2 to B6 are fixed, each with a test against an
+  independent reference and a planted bug (the status line of each
+  finding). B1 stays open.
 
 ## Verified correct
 
@@ -121,6 +124,16 @@ Severity: low.
 - **Fix:** widen the bracket until the sign changes, or raise a clear
   `ValueError` that names the window and Pfa. Test against the n_half = 1
   closed forms.
+- **Status:** fixed 2027-01-01. The search starts in the old bracket, so
+  every factor the repository uses is bit-identical. When the factor lies
+  above 1e3, the search continues upward to 1e15, with the integral taken
+  over t = α m, where the integrand is smooth. A factor outside 1e-3 to
+  1e15, n_half < 1 or a Pfa outside (0, 1) raises a clear `ValueError`.
+  The fix's probe found one more case: SO with one cell per side already
+  needs more than 1e3 below Pfa ≈ 2e-3. Test
+  `test_go_so_factors_match_the_closed_form_also_for_very_small_windows`,
+  against Gandhi and Kassam's closed form; planted bug: the large-factor
+  integral without its 1/α.
 
 **B3: `find_peaks_2d` repeats (0, 0) when the map is exhausted.**
 Severity: low.
@@ -133,6 +146,9 @@ Severity: low.
   repository ask for fewer peaks than the map holds.
 - **Fix:** stop, or raise, when the remaining maximum is minus infinity, and
   document the behavior.
+- **Status:** fixed 2027-01-01: the search stops, so fewer peaks are
+  returned. Test `test_find_peaks_2d_stops_when_the_blanking_has_covered_the_map`
+  (the 3 × 3 case above gives `[(2, 2)]`); planted bug: the stop removed.
 
 **B4: Peaks on the ends of the angle grid are not found.** Severity: low;
 relevant to Track D.
@@ -147,6 +163,15 @@ relevant to Track D.
 - **Fix:** count the endpoints as candidates. For spacing λ/2, treat the grid
   as periodic in sin θ. Track D's full −90° to +90° search must handle this
   case; its estimator is new code in PR 1.
+- **Status:** fixed 2027-01-01. `pick_peaks` counts an end when it is above
+  its one neighbour. The new keyword `wrap` joins the two ends when they
+  are one direction, as −90° and +90° are at half-wavelength spacing on an
+  ideal array: they are one point, reported at −90°. Interior maxima are
+  those of `find_peaks`, as before. Without `wrap` such a grid shows an
+  endfire source at both ends, so the README example, notebook 5 and the
+  tests pass `wrap=True`; their results are unchanged. Test
+  `test_b4_pick_peaks_counts_the_grid_ends`; planted bug: the ends not
+  counted.
 
 **B5: The fine MUSIC search can leave the field of view.** Severity: low;
 relevant to Track D.
@@ -160,6 +185,12 @@ relevant to Track D.
   0.5° of endfire.
 - **Fix:** clip the fine grid to [−90°, 90°]. Track D's error statistic should
   compare angles where they are equivalent.
+- **Status:** fixed 2027-01-01: the fine grid stays inside [−90°, 90°]
+  with or without a model, so results change only within 0.5° of endfire
+  (a noise-free source at −89.8° is now reported at −89.8°). An ideal
+  model now gives exactly the result of `model=None` (D1 audit A3). Test
+  `test_b5_single_source_music_stays_in_the_field_of_view`; planted bug:
+  the grid clipped only with a model.
 
 **B6: Two small robustness gaps.** Severity: low.
 
@@ -167,6 +198,9 @@ relevant to Track D.
   ([waveforms.py:178-181](../src/radar_sim/waveforms.py#L178-L181)): when the
   main-lobe mask covers every sample, NumPy's "zero-size array to reduction
   operation maximum" reaches the user. Fix: raise a clear `ValueError`.
+  Fixed 2027-01-01. Test
+  `test_peak_sidelobe_db_needs_a_sample_outside_the_main_lobe`; planted
+  bug: the check removed.
 - **The synthetic images**
   ([synthetic.py:64](../src/radar_sim/synthetic.py#L64),
   [synthetic.py:84](../src/radar_sim/synthetic.py#L84),
@@ -197,7 +231,9 @@ Fixed on this branch.
 ## Follow-up
 
 The fixes for B1 to B6 change code, so they belong in a separate pull request,
-each with a test and a planted bug in `scripts/mutation_check.py`. Three of
+each with a test and a planted bug in `scripts/mutation_check.py`. B2 to B6
+were fixed this way on 2027-01-01, together with C1 of the D2 audit; B1
+stays open. Three of
 the probes behind the tables above are good candidates for permanent tests:
 
 - the two-source Slepian-Bangs check of `stochastic_crb`;

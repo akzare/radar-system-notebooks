@@ -87,3 +87,12 @@ def test_mainlobe_halfwidth_is_the_distance_to_the_first_null():
     assert mainlobe_halfwidth(tapered) > mainlobe_halfwidth(plain)
     # measured from the first null, the unweighted sidelobe is the textbook -13.3 dB
     assert abs(peak_sidelobe_db(plain, mainlobe_halfwidth(plain)) - (-13.26)) < 0.5
+
+
+def test_peak_sidelobe_db_needs_a_sample_outside_the_main_lobe():
+    # Three samples, the peak in the middle. Without a main lobe the highest other sample is 0.5: 20 log10(0.5) dB.
+    x = np.array([0.5, 1.0, 0.25])
+    assert peak_sidelobe_db(x, 0) == pytest.approx(20.0 * np.log10(0.5), abs=1e-12)
+    # Audit B6: a main lobe that covers every sample leaves no sidelobe; a clear error instead of NumPy's.
+    with pytest.raises(ValueError, match="no sidelobe"):
+        peak_sidelobe_db(x, 1)

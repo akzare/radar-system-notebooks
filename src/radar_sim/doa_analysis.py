@@ -31,8 +31,12 @@ import numpy as np
 from . import doa_diagnostic as dd
 from . import doa_metrics as dm
 
-# Version of this analysis, recorded in analysis.json (v2: reads d2-v2 runs, whose fits are timed per condition).
-ANALYSIS_VERSION = "d2-analysis-v2"
+# Version of this analysis, recorded in analysis.json (v2: reads d2-v2 runs, whose fits are timed per condition;
+# v3: also reads d2-v3 runs, and states audit C1 as a known limit of d2-v2 runs only).
+ANALYSIS_VERSION = "d2-analysis-v3"
+# The benchmark versions this analysis reads. d2-v2 is the recorded main run, made before the audit C1 fix;
+# d2-v3 differs from it only in that fix. Their settings, cells, columns and data checks are the same.
+BENCHMARK_VERSIONS = ("d2-v2", dd.BENCHMARK_VERSION)
 # The tool's module name, as in its command line.
 TOOL = "radar_sim.doa_analysis"
 # The two files this tool writes, and the only ones.
@@ -51,16 +55,19 @@ ORACLE = "oracle"
 FIT_PERCENTILES = (5, 50, 95)
 # Manifest entries that must be equal in runs that are merged.
 SHARED_KEYS = ("tool", "benchmark_version", "settings", "scene", "streams", "methods", "columns", "calibration", "bounds", "metrics", "data_check_limits", "source_digest", "versions")
-# Known limits of this benchmark found by the D2 audit (docs/TRACK_D_D2_AUDIT.md), stated in analysis.md.
-# Text only: no metric, setting or limit depends on them.
-KNOWN_LIMITS = (
-    "Audit C1 (open), methods 1, 2, 4a and 4b: the spectrum search refines each coarse peak once, to the "
-    "largest spectrum value within +/-0.5 deg of it. When that window reaches the slope of a higher "
-    "neighbouring peak, the estimate is the window's edge instead of a peak, moved by up to 0.5 deg toward "
-    "the other source. The audited quick run had this in 1 of its 260 Bartlett estimates and in none of its "
-    "780 MUSIC estimates. The maximum-likelihood methods 3, 5a, 5b and 6 do not use this search, so the "
-    "gate is not affected.",
-)
+# Known limits of each benchmark version found by the D2 audit (docs/TRACK_D_D2_AUDIT.md), stated in
+# analysis.md. Text only: no metric, setting or limit depends on them.
+KNOWN_LIMITS = {
+    "d2-v2": (
+        "Audit C1, methods 1, 2, 4a and 4b: this d2-v2 run was made before the C1 fix. Its spectrum search "
+        "refines each coarse peak once, to the largest spectrum value within +/-0.5 deg of it. When that window "
+        "reaches the slope of a higher neighbouring peak, the estimate is the window's edge instead of a peak, "
+        "moved by up to 0.5 deg toward the other source. The audited quick run had this in 1 of its 260 "
+        "Bartlett estimates and in none of its 780 MUSIC estimates. The maximum-likelihood methods 3, 5a, 5b "
+        "and 6 do not use this search, so the gate is not affected. Benchmark d2-v3 has the fix.",
+    ),
+    "d2-v3": (),
+}
 
 
 # ---------------------------------------------------------------- reading runs
@@ -101,9 +108,9 @@ def load_run(folder) -> Run:
     """
     folder = Path(folder)
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
-    # Only runs of this tool and this benchmark version can be analysed with these rules.
-    if manifest.get("tool") != dd.TOOL or manifest.get("benchmark_version") != dd.BENCHMARK_VERSION:
-        raise ValueError(f"{folder} is not a {dd.BENCHMARK_VERSION} run of {dd.TOOL}")
+    # Only runs of this tool and of a benchmark version these rules fit can be analysed.
+    if manifest.get("tool") != dd.TOOL or manifest.get("benchmark_version") not in BENCHMARK_VERSIONS:
+        raise ValueError(f"{folder} is not a run of {dd.TOOL} with benchmark {' or '.join(BENCHMARK_VERSIONS)}")
     trials = manifest["settings"]["trials"]
     cells = []
     tables = {}
@@ -575,11 +582,12 @@ def _section_gate(analysis: dict) -> list:
     return lines
 
 
-def _section_known_limits() -> list:
-    """Markdown lines: the known limits of this benchmark from the D2 audit, one bullet each."""
+def _section_known_limits(analysis: dict) -> list:
+    """Markdown lines: the known limits of the analysed benchmark version from the D2 audit, one bullet each."""
     lines = ["## Known limits (docs/TRACK_D_D2_AUDIT.md)", ""]
-    # The same text in every report: the limits belong to the benchmark's code, not to one run.
-    lines += [f"- {text}" for text in KNOWN_LIMITS]
+    # The limits belong to the benchmark version's code, not to one run, so the version picks the text.
+    limits = KNOWN_LIMITS[analysis["benchmark_version"]]
+    lines += [f"- {text}" for text in limits] if limits else ["None known for this benchmark version."]
     return lines + [""]
 
 
@@ -704,7 +712,7 @@ def render_markdown(analysis: dict) -> str:
     lines += _section_gate(analysis)
     lines += _section_checks(analysis)
     # Before the studies' tables, which include the methods a known limit concerns.
-    lines += _section_known_limits()
+    lines += _section_known_limits(analysis)
     lines += _section_thresholds(analysis)
     lines += _section_study2(analysis)
     lines += _section_calibration(analysis)

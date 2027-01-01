@@ -4,8 +4,9 @@ Every command that collects or analyzes data for the
 [ML plan](ML_RADAR_DETECTION_PROPOSAL.md), one section per stage. Run them
 from the repository root.
 
-You run every data command. Claude runs only tests, the mutation check and
-`--quick` smoke runs, and analyzes a run when you ask (plan §2.2 item 7).
+The author runs every data command. Claude runs only tests, the mutation
+check and `--quick` smoke runs, and analyzes a run when the author asks
+(plan §2.2 item 7).
 
 ## Before you start
 
@@ -51,7 +52,7 @@ All folders are under `data\track_d\`.
 | Stage | Command | Question | Time | Result |
 |---|---|---|---|---|
 | D1 | Tests and one probe | Are the estimators, the error model, the calibration and the bounds right? | Minutes | Verified 2026-12-31: 54 D1 tests, 71 planted bugs caught |
-| D2 | `radar_sim.doa_diagnostic`, then `radar_sim.doa_analysis` | Does calibrated maximum likelihood leave room for ML? | 2.31 hours with 6 workers on the 8-thread laptop (main run, 2027-01-01) | Benchmark `d2-v2`: tests, planted bugs and the quick run passed on 2026-12-31; audit 2027-01-01 (`docs/TRACK_D_D2_AUDIT.md`), its C3 and C4 fixed the same day. Main run 2027-01-01: every data check passed, and **the gate fails**: no useful room for ML in the tested conditions (`docs/TRACK_D_FINDING.md`). D3 does not start |
+| D2 | `radar_sim.doa_diagnostic`, then `radar_sim.doa_analysis` | Does calibrated maximum likelihood leave room for ML? | 2.31 hours with 6 workers on the 8-thread laptop (main run, 2027-01-01) | Benchmark `d2-v2`: tests, planted bugs and the quick run passed on 2026-12-31; audit 2027-01-01 (`docs/TRACK_D_D2_AUDIT.md`), its C3 and C4 fixed the same day. Main run 2027-01-01: every data check passed, and **the gate fails**: no useful room for ML in the tested conditions (`docs/TRACK_D_FINDING.md`). D3 does not start. Audit fixes B2 to B6 and C1 on 2027-01-01, after the main run: the code now writes benchmark `d2-v3` (not run); the `d2-v2` results were made before the C1 fix |
 
 ## 1. Set up the environment
 
@@ -164,7 +165,7 @@ outputs are then complete and checked; delete `<output>.checkpoint` by hand.
 
 ```powershell
 python -m pytest -q                    # unit tests and notebook execution
-python scripts/mutation_check.py       # plants 111 bugs and checks that the tests notice
+python scripts/mutation_check.py       # plants 117 bugs and checks that the tests notice
 ```
 
 GitHub runs the test suite for every pull request
@@ -192,7 +193,7 @@ $py = "C:\armin\projects\venv\Scripts\python.exe"
 # 1. The D1 tests (a few minutes; the brute-force searches take the longest).
 & $py -X utf8 -m pytest -q tests/test_array_model.py tests/test_doa.py tests/test_calibration.py tests/test_array.py tests/test_d1_identifiability.py
 
-# 2. The planted bugs (71 when D1 was verified, 111 with D2; about 20 minutes with D2).
+# 2. The planted bugs (71 when D1 was verified, 111 with D2, 117 with the audit fixes; about 20 minutes with D2).
 & $py -X utf8 scripts/mutation_check.py
 
 # 3. The identifiability probe: a quick smoke run, then the full run (noise-free, 20 draws per row).
@@ -227,6 +228,13 @@ SciPy's `lm` solver made the plain calibration fit depend on the process's
 earlier work. `d2-v2` fits with `trf`, once per condition, and adds the data
 check "Fits repeatable" (plan §5.10, the change of 2026-12-31).
 
+`d2-v2` is the recorded benchmark. On 2027-01-01, after its main run, the
+audit fix C1 changed the spectrum refinement of methods 1, 2, 4a and 4b,
+so the code now writes benchmark `d2-v3`, which has not been run. The
+commands below are those of the recorded `d2-v2` runs, which were made
+before that fix and are kept; `radar_sim.doa_analysis` reads both
+versions.
+
 ```mermaid
 flowchart LR
     Q["Step 2: quick run<br/>d2-v2-quick"] -->|time estimate| M["Step 3: main run<br/>d2-v2"]
@@ -260,10 +268,15 @@ On 2027-01-01 the audit fixes C3 and C4 were added: a code comment, and the
 analysis's refusal of a cell file whose trials are not 0 to T − 1 in order,
 with a new test and the 111th planted bug. Only `tests/test_doa_analysis.py`
 ran then (17 passed), and the new bug alone (caught); GitHub runs the full
-suite. The same day you tested stop and resume by hand on another machine at
-commit `3cb9b03`: two hard kills, one damaged task file, and resumes with
-other worker counts. All result files were byte-identical except
-`performance.json`.
+suite. The same day the author tested stop and resume by hand on another
+machine at commit `3cb9b03`: two hard kills, one damaged task file, and
+resumes with other worker counts. All result files were byte-identical
+except `performance.json`.
+
+Later on 2027-01-01, after the main run, the audit fixes B2 to B6 and C1
+were added, each with a test and a planted bug (117 in total). Only the
+test files of the changed modules ran (78 and 33 passed), and each new
+bug alone (all caught); GitHub runs the full suite.
 
 **Step 2: quick run (about a minute).** 3 fit tasks, then 16 cells of 10
 trials each; not for analysis. It ends with a measured estimate of the main
