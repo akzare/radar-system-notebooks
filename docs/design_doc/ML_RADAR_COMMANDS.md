@@ -51,7 +51,7 @@ All folders are under `data\track_d\`.
 | Stage | Command | Question | Time | Result |
 |---|---|---|---|---|
 | D1 | Tests and one probe | Are the estimators, the error model, the calibration and the bounds right? | Minutes | Verified 2026-12-31: 54 D1 tests, 71 planted bugs caught |
-| D2 | `radar_sim.doa_diagnostic`, then `radar_sim.doa_analysis` | Does calibrated maximum likelihood leave room for ML? | About 2 to 3 hours on the 8-thread laptop (measured by the quick run, Step 2) | Benchmark `d2-v2`: tests, planted bugs and the quick run passed on 2026-12-31; main run not yet |
+| D2 | `radar_sim.doa_diagnostic`, then `radar_sim.doa_analysis` | Does calibrated maximum likelihood leave room for ML? | About 2 to 3 hours on the 8-thread laptop (measured by the quick run, Step 2) | Benchmark `d2-v2`: tests, planted bugs and the quick run passed on 2026-12-31; audit 2027-01-01 (`docs/TRACK_D_D2_AUDIT.md`); main run not yet |
 
 ## 1. Set up the environment
 

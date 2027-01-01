@@ -158,4 +158,11 @@ The recorded `d2-v2` quick run (`data\track_d\d2-v2-quick`, made with the commit
 
 [`docs/TRACK_D_D1_AUDIT.md`](TRACK_D_D1_AUDIT.md) (2026-12-31) audits the code that stage D1 of Track D adds or changes.
 
-The audit of the stage D2 tools and of their `--quick` data (plan §5.1 item 5) follows the first test and quick run.
+[`docs/TRACK_D_D2_AUDIT.md`](TRACK_D_D2_AUDIT.md) (2027-01-01) audits the stage D2 tools and the recorded `d2-v2` quick run (plan §5.1 item 5). Scratch probes rebuilt the quick run's data independently:
+- the covariance of all 160 trials, bit for bit;
+- every fit, exactly;
+- the Cramér-Rao bound, to 3.7e-10;
+- all eight methods' estimates, by brute-force search;
+- the report's outlier rates.
+
+Over 2,000 trials per cell they also checked the generated data's statistics. The audit has four findings, none high. C1 (low, open): `spectrum_doa` can return the edge of its refinement window, in 1 of 260 Bartlett estimates. C2 (info): the one-angle-at-a-time ML refinement can stop on a ridge, seen only with the singular plain fit in outlier trials. Neither affects the gate's method 5b, the oracle or the bounds.

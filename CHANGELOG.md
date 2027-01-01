@@ -17,6 +17,7 @@
 - New script `scripts/doa_figures.py`: the two figures of plan section 5.7.
 - Tests for all of it, including a run killed partway and resumed, a damaged cell file, a damaged fit file, a wrong fingerprint and two workers, each compared byte for byte with an uninterrupted run; 39 more planted bugs (110 in total, all caught).
 - Docs: the D2 section and the long-run rules (WSL with `nohup`, `python3 -u`, keeping the PC awake, spotting a stall, resuming) in `ML_RADAR_COMMANDS.md`; the D2 sections of `ML_RADAR_ALGORITHM_AND_MODEL.md`.
+- Audit `docs/TRACK_D_D2_AUDIT.md` (2027-01-01): the tools read against plan sections 5.10 and 6, and the recorded quick run's data rebuilt independently (covariances bit for bit, fits exactly, bounds to 4e-10, estimates by brute force, the report's rates). Four findings, none high, none affecting the gate's method or bounds: `spectrum_doa` can return the edge of its refinement window (C1, 1 of 260 Bartlett estimates); `ml_doa`'s one-angle-at-a-time refinement can stop on a ridge (C2, only with the singular plain fit, in outlier trials); the unit of the fits' error column, now stated (C3); the analysis does not check a cell file's trial order (C4).
 
 **Track D, stage D1 (classical estimators and array errors)**, following plan section 4:
 - New module `array_model`: an array with complex gain, axial position and reciprocal neighbor-coupling errors, a(θ) = G C a₀(θ; x + δ); derivatives with respect to the angle and the 35 calibration parameters; error draws in a fixed order (section 4.5); the scale-1 prior.

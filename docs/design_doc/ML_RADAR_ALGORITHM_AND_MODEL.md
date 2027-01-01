@@ -336,7 +336,7 @@ exact text. Columns:
 | `signal_power_ratio`, `noise_power_ratio` | Realized powers of the unit draws used, over 1 |
 | `cal_rule_ok`, `cal_snr_ratio` | The captures follow the rule; mean of (λ₁ − σ̂²) / (p ‖a‖²) over the three captures |
 | `err_<type>_max`, `err_<type>_ms` | Largest magnitude and mean square of each error type of the true array (dB, deg, wavelength, \|c\|) |
-| `plain_*`, `reg_*` | Each fit: converged (0 or 1), residual evaluations, condition number, largest parameter error in prior standard deviations |
+| `plain_*`, `reg_*` | Each fit: converged (0 or 1), residual evaluations, condition number, and the largest parameter error \|η̂ − η\| in units of `scale1_prior_std`, the per-element scale-1 standard deviation σ of its type. The condition numbers (§6) are scaled the same way. For gain, phase and position the parameters are relative to element 0, so their own prior standard deviation is √2 σ (the diagonal of Σ₁) |
 | `fits_repeatable` | 1 if the fit task behind this trial's fits repeated its first fit bit for bit (§9.5) |
 | `crb_0`, `crb_1`, `clb_0`, `clb_1` | Both bounds per source (deg²) |
 | `input_digest`, `inputs_identical` | Digest of R̂; 1 if every method received it |
@@ -519,7 +519,7 @@ in `analysis.md`.
 |---|---|---|
 | PR 0 | The plan, Amendment 1, the commands file and this document | Merged |
 | PR 1, stage D1 | §5 to §8 | Verified 2026-12-31 (54 D1 tests, 71 planted bugs caught); merged (#3) |
-| PR 2, stage D2 | §9 and §10 | Benchmark `d2-v2` on `track-d-d2-diagnostic`: tests, planted bugs and the quick run passed 2026-12-31; the D2 audit and the main run are next |
+| PR 2, stage D2 | §9 and §10 | Benchmark `d2-v2` on `track-d-d2-diagnostic`: tests, planted bugs and the quick run passed 2026-12-31. Audit 2027-01-01 ([`TRACK_D_D2_AUDIT.md`](../TRACK_D_D2_AUDIT.md)): four findings, none high. The main run is next |
 | Gate | Plan §6 | — |
 | D3 | A learned estimator | Only after a passed gate and your approval |
 

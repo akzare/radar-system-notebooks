@@ -547,6 +547,17 @@ number of sources (§10).
    with its data checks, and `measure=` (§5.9).
 4. The analysis tool and the figure script (§5.9).
 5. The audit of the tools and of the `--quick` data (§2.2 item 11).
+   **Done 2027-01-01:** [`TRACK_D_D2_AUDIT.md`](../TRACK_D_D2_AUDIT.md).
+   Four findings, none high, none affecting method 5b, the oracle or the
+   bounds. Open:
+   - C1: `spectrum_doa` can return the edge of its ±0.5° refinement window
+     on the slope of a stronger peak (methods 1, 2, 4a and 4b; 1 of 260
+     Bartlett estimates in the quick run).
+   - C2: `ml_doa`'s one-angle-at-a-time refinement can stop on a ridge,
+     seen only with the nearly singular plain fit, in outlier trials.
+   - C4: the analysis does not check the trial order of a cell file.
+
+   C3, the unit of the fits' error column, is fixed in the docs.
 6. The D2 section of [`ML_RADAR_COMMANDS.md`](ML_RADAR_COMMANDS.md), with
    the time estimated from `--quick`, and the D2 part of
    [`ML_RADAR_ALGORITHM_AND_MODEL.md`](ML_RADAR_ALGORITHM_AND_MODEL.md).
