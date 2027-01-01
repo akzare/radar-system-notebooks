@@ -143,6 +143,8 @@ MUTATIONS = [
     ("doa_diagnostic: cells fit again instead of reading the shared fits", S + "doa_diagnostic.py", "if checkpoint is not None:", "if False:", ["doa_diagnostic"]),
     ("doa_diagnostic: the check 'Fits repeatable' ignores the flag", S + "doa_diagnostic.py", 'bad = int(np.sum(tab["fits_repeatable"] != 1))', "bad = 0", ["doa_diagnostic"]),
     ("doa_diagnostic: a pipe in a limit splits its table cell", S + "doa_diagnostic.py", r'return text.replace("|", "\\|")', "return text", ["doa_diagnostic", "doa_analysis"]),
+    # Track D stage D2, audit C4: the analysis pairs trials by row.
+    ("doa_analysis: a cell file with its trials out of order is read", S + "doa_analysis.py", "if trial_column != [float(t) for t in range(trials)]:", "if False:", ["doa_analysis"]),
 ]
 
 

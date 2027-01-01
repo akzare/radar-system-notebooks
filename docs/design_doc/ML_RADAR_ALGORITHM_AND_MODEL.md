@@ -455,6 +455,10 @@ oracle and the threshold SNR come from one paired bootstrap over trials.
   20261231, the same for every cell, method and SNR of the analysis.
   Because trial t is the same scene everywhere (§9.2), a resample compares
   methods, and SNRs, on the same scenes.
+- **Row t is trial t.** The counts pair trials by their row, so the analysis
+  refuses a cell file whose `trial` column is not 0 to T − 1 in order (audit
+  C4). The diagnostic always writes them in that order; only an edited file
+  could break the pairing.
 - **Counts.** Row b of a 2,000 × T matrix C counts how often each trial was
   drawn in resample b. Every statistic above is a ratio of sums over trials,
   so its value in each resample is (C · per-trial sums) / (C · per-trial
@@ -503,6 +507,12 @@ decision. Several runs (for example Study 1 and Study 2 run separately) are
 merged when their settings, code and versions are the same and no cell
 appears twice.
 
+After the data checks, `analysis.md` states the benchmark's known limits
+(`doa_analysis.KNOWN_LIMITS`). For `d2-v2` that is audit C1: the spectrum
+refinement of methods 1, 2, 4a and 4b can return the edge of its ±0.5°
+window on the slope of a stronger peak. The gate's method 5b uses the
+maximum-likelihood search and is not affected.
+
 ### 10.6 Figures (`scripts/doa_figures.py`)
 
 | Figure | Shows |
@@ -519,7 +529,7 @@ in `analysis.md`.
 |---|---|---|
 | PR 0 | The plan, Amendment 1, the commands file and this document | Merged |
 | PR 1, stage D1 | §5 to §8 | Verified 2026-12-31 (54 D1 tests, 71 planted bugs caught); merged (#3) |
-| PR 2, stage D2 | §9 and §10 | Benchmark `d2-v2` on `track-d-d2-diagnostic`: tests, planted bugs and the quick run passed 2026-12-31. Audit 2027-01-01 ([`TRACK_D_D2_AUDIT.md`](../TRACK_D_D2_AUDIT.md)): four findings, none high. The main run is next |
+| PR 2, stage D2 | §9 and §10 | Benchmark `d2-v2` on `track-d-d2-diagnostic`: tests, planted bugs and the quick run passed 2026-12-31. Audit 2027-01-01 ([`TRACK_D_D2_AUDIT.md`](../TRACK_D_D2_AUDIT.md)): four findings, none high; C3 and C4 fixed the same day, C1 and C2 left for the PR with audit B2 to B6. The main run is next, with `d2-v2` |
 | Gate | Plan §6 | — |
 | D3 | A learned estimator | Only after a passed gate and your approval |
 
@@ -544,6 +554,10 @@ in `analysis.md`.
   with 1, 3 and 7 workers, and estimated the main run at about 2 to 3 hours
   on the 8-thread laptop ([`ML_RADAR_COMMANDS.md`](ML_RADAR_COMMANDS.md),
   section 4). No main run yet.
+- **D2, stop and resume by hand, 2027-01-01**, on another machine at commit
+  `3cb9b03`: two hard kills, one damaged task file, and resumes with other
+  worker counts. All result files were byte-identical except
+  `performance.json`.
 - **Your probes** (plan §5.8) are for sanity only. Nothing is tuned toward
   them.
 

@@ -269,6 +269,10 @@ def test_the_report_opens_with_the_gate(full_analysis):
     assert all(len(re.findall(r"(?<!\\)\|", line)) == 4 for line in table)
     # The fits' times get their own table, once per condition.
     assert "The fits, once per condition:" in text
+    # Audit C1 is stated as a known limit of methods 1, 2, 4a and 4b, before the studies' tables.
+    assert text.index("## Data checks") < text.index("## Known limits") < text.index("## Study 1")
+    limits = text.split("## Known limits", 1)[1].split("\n## ", 1)[0]
+    assert "Audit C1 (open), methods 1, 2, 4a and 4b:" in limits and "the gate is not affected" in limits
 
 
 def test_a_failed_data_check_keeps_the_gate_unread(tmp_path):
@@ -330,6 +334,33 @@ def test_a_run_of_another_benchmark_or_with_missing_rows_is_refused(tmp_path):
     (other / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     with pytest.raises(ValueError, match="is not a d2-v2 run"):
         da.analyze([other])
+
+
+def test_a_cell_file_whose_trials_are_not_0_to_t_minus_1_in_order_is_refused(tmp_path):
+    """Audit C4: the paired bootstrap matches trials by row, so row t of every cell file must be trial t."""
+    # The unchanged run is read.
+    run = _write_run(tmp_path / "run", _gate_cells())
+    assert da.load_run(run).tables
+    path = run / "cells" / f"{da.GATE_CELLS[0]}.csv"
+    original = path.read_text(encoding="utf-8")
+    # Line 0 is the header; line t + 1 holds trial t.
+    lines = original.splitlines(keepends=True)
+    # Two trials swapped: every row intact, only their order wrong.
+    swapped = lines.copy()
+    swapped[1], swapped[2] = swapped[2], swapped[1]
+    # One trial repeated in place of the last: the right number of rows, but trial T - 1 is missing.
+    repeated = lines.copy()
+    repeated[T] = repeated[T - 1]
+    # One trial renumbered: its row says trial T instead of trial 0.
+    renumbered = lines.copy()
+    renumbered[1] = f"{T}" + renumbered[1][renumbered[1].index(","):]
+    for changed in (swapped, repeated, renumbered):
+        path.write_text("".join(changed), encoding="utf-8")
+        with pytest.raises(ValueError, match=f"does not hold trials 0 to {T - 1} in order"):
+            da.analyze([run])
+    # Restored, the run is read again.
+    path.write_text(original, encoding="utf-8")
+    assert da.analyze([run])["gate"]["readable"] is False
 
 
 def test_main_writes_only_its_two_files_and_never_overwrites(tmp_path, capsys):

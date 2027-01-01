@@ -740,7 +740,11 @@ def trial_bounds(cell: Cell, inputs: dict) -> tuple:
 
 def _fit_record(fit, truth) -> dict:
     """What the cells need of one fit, JSON-ready: its parameters, convergence flag, evaluations, condition
-    number, and largest error in prior standard deviations.
+    number, and largest parameter error in units of ``scale1_prior_std``.
+
+    That unit is the per-element scale-1 standard deviation sigma of each error type, as in D1's condition
+    numbers. Gain, phase and position are fitted relative to element 0, so their own prior standard
+    deviation is sqrt(2) sigma; the coupling parts have sigma itself (audit C3).
 
     Parameters
     ----------
@@ -757,7 +761,9 @@ def _fit_record(fit, truth) -> dict:
         "nfev": int(fit.n_evaluations),
         # Condition number of the fit's own objective at its solution (plan section 4.6).
         "condition": float(fit.report.condition_number),
-        # Largest parameter error, each parameter in units of its prior standard deviation.
+        # Largest parameter error, each parameter in units of the per-element scale-1 standard deviation of
+        # its type (PRIOR_STD); a relative gain, phase or position parameter has sqrt(2) times that as its
+        # own prior standard deviation (audit C3).
         "error": float(np.max(np.abs((np.asarray(fit.eta) - truth) / PRIOR_STD))),
     }
 

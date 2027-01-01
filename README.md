@@ -32,7 +32,7 @@ git clone https://github.com/akzare/radar-system-notebooks.git
 cd radar-system-notebooks
 python -m pip install -e ".[dev,notebooks]"
 python -m pytest -q                    # unit tests and notebook execution
-python scripts/mutation_check.py       # plants 110 bugs and checks the tests notice
+python scripts/mutation_check.py       # plants 111 bugs and checks the tests notice
 python examples/overview_figure.py     # regenerate the figure above
 ```
 

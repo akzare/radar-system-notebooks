@@ -51,7 +51,7 @@ All folders are under `data\track_d\`.
 | Stage | Command | Question | Time | Result |
 |---|---|---|---|---|
 | D1 | Tests and one probe | Are the estimators, the error model, the calibration and the bounds right? | Minutes | Verified 2026-12-31: 54 D1 tests, 71 planted bugs caught |
-| D2 | `radar_sim.doa_diagnostic`, then `radar_sim.doa_analysis` | Does calibrated maximum likelihood leave room for ML? | About 2 to 3 hours on the 8-thread laptop (measured by the quick run, Step 2) | Benchmark `d2-v2`: tests, planted bugs and the quick run passed on 2026-12-31; audit 2027-01-01 (`docs/TRACK_D_D2_AUDIT.md`); main run not yet |
+| D2 | `radar_sim.doa_diagnostic`, then `radar_sim.doa_analysis` | Does calibrated maximum likelihood leave room for ML? | About 2 to 3 hours on the 8-thread laptop (measured by the quick run, Step 2) | Benchmark `d2-v2`: tests, planted bugs and the quick run passed on 2026-12-31; audit 2027-01-01 (`docs/TRACK_D_D2_AUDIT.md`), its C3 and C4 fixed the same day; main run not yet |
 
 ## 1. Set up the environment
 
@@ -164,7 +164,7 @@ outputs are then complete and checked; delete `<output>.checkpoint` by hand.
 
 ```powershell
 python -m pytest -q                    # unit tests and notebook execution
-python scripts/mutation_check.py       # plants 110 bugs and checks that the tests notice
+python scripts/mutation_check.py       # plants 111 bugs and checks that the tests notice
 ```
 
 GitHub runs the test suite for every pull request
@@ -192,7 +192,7 @@ $py = "C:\armin\projects\venv\Scripts\python.exe"
 # 1. The D1 tests (a few minutes; the brute-force searches take the longest).
 & $py -X utf8 -m pytest -q tests/test_array_model.py tests/test_doa.py tests/test_calibration.py tests/test_array.py tests/test_d1_identifiability.py
 
-# 2. The planted bugs (71 when D1 was verified, 110 with D2; about 20 minutes with D2).
+# 2. The planted bugs (71 when D1 was verified, 111 with D2; about 20 minutes with D2).
 & $py -X utf8 scripts/mutation_check.py
 
 # 3. The identifiability probe: a quick smoke run, then the full run (noise-free, 20 draws per row).
@@ -255,6 +255,15 @@ and compares it byte for byte with an uninterrupted run and with a run on
 two workers. On 2026-12-31 the first line gave 112 passed in about 2
 minutes on the laptop, and the mutation check caught 110 of 110 bugs in 22
 minutes.
+
+On 2027-01-01 the audit fixes C3 and C4 were added: a code comment, and the
+analysis's refusal of a cell file whose trials are not 0 to T − 1 in order,
+with a new test and the 111th planted bug. Only `tests/test_doa_analysis.py`
+ran then (17 passed), and the new bug alone (caught); GitHub runs the full
+suite. The same day you tested stop and resume by hand on another machine at
+commit `3cb9b03`: two hard kills, one damaged task file, and resumes with
+other worker counts. All result files were byte-identical except
+`performance.json`.
 
 **Step 2: quick run (about a minute).** 3 fit tasks, then 16 cells of 10
 trials each; not for analysis. It ends with a measured estimate of the main
@@ -359,7 +368,7 @@ It reads `analysis.json` only and refuses to overwrite a figure.
 | `d2-v2\report.md` | diagnostic | The data checks first, both fits' convergence per condition, then every method's outlier rate per cell | Yes |
 | `d2-v2\cells\<cell>.csv` | diagnostic | One row per trial: true angles, the estimates of all 8 methods, both bounds, both fits' convergence, evaluations, condition number and error, the fits' repeat flag, and the data-check quantities | Yes |
 | `d2-v2\performance.json` | diagnostic | Seconds per trial of every method and bound per cell, and of both fits per condition; peak memory, workers, the estimated full-run time | No |
-| `d2-v2\analysis.md` | analysis | The gate first, then the data checks, Study 1 thresholds, Study 2 tables, calibration fits, the calibrated span, the sanity values and the run times | From the same run folder, yes. Its run-time section comes from `performance.json` |
+| `d2-v2\analysis.md` | analysis | The gate first, then the data checks, the known limits (audit C1), Study 1 thresholds, Study 2 tables, calibration fits, the calibrated span, the sanity values and the run times | From the same run folder, yes. Its run-time section comes from `performance.json` |
 | `d2-v2\analysis.json` | analysis | Every number of `analysis.md`, and every metric with its interval for every cell and method | As `analysis.md` |
 | `d2-v2-figures\fig1_outlier_rate_k020.png`, `fig1_outlier_rate_k200.png` | figures | Study 1: outlier rate against SNR, per center width and source set | From the same `analysis.json` |
 | `d2-v2-figures\fig2_rmse_ratio_one.png`, `fig2_rmse_ratio_two12.8.png` | figures | Study 2: RMSE over the oracle's and over the calibration-limited bound, against the error scale | From the same `analysis.json` |

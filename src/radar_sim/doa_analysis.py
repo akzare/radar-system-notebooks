@@ -6,7 +6,8 @@
 It measures nothing. It reads run folders written by ``python -m radar_sim.doa_diagnostic``
 (``manifest.json``, ``cells/*.csv``, ``performance.json``), recomputes the data checks from the per-trial
 results, and computes every metric with its 95 % interval, the threshold SNRs, the calibration summary,
-the calibrated-span split, the run times and the gate. It writes ``analysis.md`` and ``analysis.json``
+the calibrated-span split, the run times and the gate. The report also states the benchmark's known limits
+from the D2 audit (``KNOWN_LIMITS``). It writes ``analysis.md`` and ``analysis.json``
 into the run folder (one run, no ``--output``) or into ``--output``, refuses to overwrite either file, and
 changes nothing else.
 
@@ -50,6 +51,16 @@ ORACLE = "oracle"
 FIT_PERCENTILES = (5, 50, 95)
 # Manifest entries that must be equal in runs that are merged.
 SHARED_KEYS = ("tool", "benchmark_version", "settings", "scene", "streams", "methods", "columns", "calibration", "bounds", "metrics", "data_check_limits", "source_digest", "versions")
+# Known limits of this benchmark found by the D2 audit (docs/TRACK_D_D2_AUDIT.md), stated in analysis.md.
+# Text only: no metric, setting or limit depends on them.
+KNOWN_LIMITS = (
+    "Audit C1 (open), methods 1, 2, 4a and 4b: the spectrum search refines each coarse peak once, to the "
+    "largest spectrum value within +/-0.5 deg of it. When that window reaches the slope of a higher "
+    "neighbouring peak, the estimate is the window's edge instead of a peak, moved by up to 0.5 deg toward "
+    "the other source. The audited quick run had this in 1 of its 260 Bartlett estimates and in none of its "
+    "780 MUSIC estimates. The maximum-likelihood methods 3, 5a, 5b and 6 do not use this search, so the "
+    "gate is not affected.",
+)
 
 
 # ---------------------------------------------------------------- reading runs
@@ -81,6 +92,8 @@ class Run:
 def load_run(folder) -> Run:
     """Read one run folder and check that it is a complete run of this benchmark.
 
+    Each cell file must have the frozen columns and hold trials 0 to T - 1 in order, one per row.
+
     Parameters
     ----------
     folder : str or Path
@@ -103,6 +116,13 @@ def load_run(folder) -> Run:
         # The per-trial file must have the frozen columns and one row per trial.
         if value["columns"] != list(dd.COLUMNS) or len(value["rows"]) != trials:
             raise ValueError(f"{folder}: cells/{cell.cell_id}.csv does not have the expected columns and {trials} rows")
+        # Row t must hold trial t (audit C4): the paired bootstrap matches the trials of all cells and
+        # methods by their row, so a reordered, repeated or renumbered trial would break the pairing.
+        trial_index = value["columns"].index("trial")
+        trial_column = [row[trial_index] for row in value["rows"]]
+        # The CSV reader returns floats, so the expected trial numbers are floats too.
+        if trial_column != [float(t) for t in range(trials)]:
+            raise ValueError(f"{folder}: cells/{cell.cell_id}.csv does not hold trials 0 to {trials - 1} in order")
         cells.append(cell)
         tables[cell.cell_id] = dd.cell_table(value)
     # Run times are optional: they are not part of the repeatable outputs.
@@ -555,6 +575,14 @@ def _section_gate(analysis: dict) -> list:
     return lines
 
 
+def _section_known_limits() -> list:
+    """Markdown lines: the known limits of this benchmark from the D2 audit, one bullet each."""
+    lines = ["## Known limits (docs/TRACK_D_D2_AUDIT.md)", ""]
+    # The same text in every report: the limits belong to the benchmark's code, not to one run.
+    lines += [f"- {text}" for text in KNOWN_LIMITS]
+    return lines + [""]
+
+
 def _section_thresholds(analysis: dict) -> list:
     """Markdown lines: the Study 1 threshold SNRs, one row per curve, one column per method."""
     if not analysis["thresholds"]:
@@ -665,7 +693,8 @@ def _section_performance(analysis: dict) -> list:
 
 
 def render_markdown(analysis: dict) -> str:
-    """analysis.md: the gate first, then the data checks, the studies, calibration, span, sanity and run times."""
+    """analysis.md: the gate first, then the data checks, the known limits, the studies, calibration, span,
+    sanity and run times."""
     settings = analysis["settings"]
     lines = [f"# D2 analysis ({analysis['benchmark_version']}, {analysis['analysis_version']})", ""]
     lines.append(f"Runs: {', '.join(r['folder'] for r in analysis['runs'])}. {len(analysis['cells'])} cells, {settings['trials']} trials per cell, seed {settings['seed']}.")
@@ -674,6 +703,8 @@ def render_markdown(analysis: dict) -> str:
     lines.append("")
     lines += _section_gate(analysis)
     lines += _section_checks(analysis)
+    # Before the studies' tables, which include the methods a known limit concerns.
+    lines += _section_known_limits()
     lines += _section_thresholds(analysis)
     lines += _section_study2(analysis)
     lines += _section_calibration(analysis)

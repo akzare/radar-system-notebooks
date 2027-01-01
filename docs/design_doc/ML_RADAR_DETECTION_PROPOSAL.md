@@ -549,15 +549,20 @@ number of sources (§10).
 5. The audit of the tools and of the `--quick` data (§2.2 item 11).
    **Done 2027-01-01:** [`TRACK_D_D2_AUDIT.md`](../TRACK_D_D2_AUDIT.md).
    Four findings, none high, none affecting method 5b, the oracle or the
-   bounds. Open:
-   - C1: `spectrum_doa` can return the edge of its ±0.5° refinement window
-     on the slope of a stronger peak (methods 1, 2, 4a and 4b; 1 of 260
-     Bartlett estimates in the quick run).
-   - C2: `ml_doa`'s one-angle-at-a-time refinement can stop on a ridge,
-     seen only with the nearly singular plain fit, in outlier trials.
-   - C4: the analysis does not check the trial order of a cell file.
-
-   C3, the unit of the fits' error column, is fixed in the docs.
+   bounds. Decided 2027-01-01: benchmark `d2-v2` is kept for the main run.
+   - Fixed in PR 2 before the main run, with no change of data, settings
+     or limits:
+     - C3: the unit of the fits' error column, stated in the docs and in
+       the code comment;
+     - C4: the analysis refuses a cell file whose trials are not 0 to
+       T − 1 in order, because the paired bootstrap matches trials by row.
+   - Open, for the PR with audit B2 to B6:
+     - C1: `spectrum_doa` can return the edge of its ±0.5° refinement
+       window on the slope of a stronger peak (methods 1, 2, 4a and 4b; 1
+       of 260 Bartlett estimates in the quick run). `analysis.md` states it
+       as a known limit of those methods.
+     - C2: `ml_doa`'s one-angle-at-a-time refinement can stop on a ridge,
+       seen only with the nearly singular plain fit, in outlier trials.
 6. The D2 section of [`ML_RADAR_COMMANDS.md`](ML_RADAR_COMMANDS.md), with
    the time estimated from `--quick`, and the D2 part of
    [`ML_RADAR_ALGORITHM_AND_MODEL.md`](ML_RADAR_ALGORITHM_AND_MODEL.md).
