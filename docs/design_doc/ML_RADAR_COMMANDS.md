@@ -165,7 +165,7 @@ outputs are then complete and checked; delete `<output>.checkpoint` by hand.
 
 ```powershell
 python -m pytest -q                    # unit tests and notebook execution
-python scripts/mutation_check.py       # plants 117 bugs and checks that the tests notice
+python scripts/mutation_check.py       # plants 126 bugs and checks that the tests notice
 ```
 
 GitHub runs the test suite for every pull request
@@ -193,7 +193,7 @@ $py = "C:\armin\projects\venv\Scripts\python.exe"
 # 1. The D1 tests (a few minutes; the brute-force searches take the longest).
 & $py -X utf8 -m pytest -q tests/test_array_model.py tests/test_doa.py tests/test_calibration.py tests/test_array.py tests/test_d1_identifiability.py
 
-# 2. The planted bugs (71 when D1 was verified, 111 with D2, 117 with the audit fixes; about 20 minutes with D2).
+# 2. The planted bugs (71 when D1 was verified, 111 with D2, 117 with the audit fixes, 126 with the scorer; about 20 minutes with D2).
 & $py -X utf8 scripts/mutation_check.py
 
 # 3. The identifiability probe: a quick smoke run, then the full run (noise-free, 20 draws per row).
@@ -390,6 +390,7 @@ It reads `analysis.json` only and refuses to overwrite a figure.
 | `d2-v2\analysis.json` | analysis | Every number of `analysis.md`, and every metric with its interval for every cell and method | As `analysis.md` |
 | `d2-v2-figures\fig1_outlier_rate_k020.png`, `fig1_outlier_rate_k200.png` | figures | Study 1: outlier rate against SNR, per center width and source set | From the same `analysis.json` |
 | `d2-v2-figures\fig2_rmse_ratio_one.png`, `fig2_rmse_ratio_two12.8.png` | figures | Study 2: RMSE over the oracle's and over the calibration-limited bound, against the error scale | From the same `analysis.json` |
+| `d2-v2-figures\d2_readme_two12.8_snr+20.png` | figures | The README's lead figure: two sources 12.8° apart at 20 dB, RMSE in degrees against the error scale for methods 2, 3 and 5b and the calibration-limited bound | From the same `analysis.json` |
 | `d2-v2.checkpoint\` | diagnostic, while it runs | `fingerprint.json`, one `fits_<condition>_t<first>-<last>.task.json` per finished fit task and one `<cell>.task.json` per finished cell; deleted after the outputs are published | — |
 | `d2-v2.partial\` | diagnostic, at the end | The outputs before their check; renamed to `d2-v2` once they read back as written | — |
 
@@ -397,3 +398,54 @@ It reads `analysis.json` only and refuses to overwrite a figure.
 same environment, also after a stop and `--resume`, and with any number of
 workers. Run times and memory are not repeatable, so they are kept in
 `performance.json` only.
+
+## 5. Score another estimator
+
+`radar_sim.doa_score` scores any function `estimator(covariance, calibration,
+n_sources)` on the recorded trials of the six gate cells, beside method 5b on
+the same trials ([algorithm doc](ML_RADAR_ALGORITHM_AND_MODEL.md) §10.7). It
+rebuilds each trial from the seed, so it needs no data folder: the package
+holds the recorded reference of those six cells. These are short runs, not
+long data commands.
+
+```powershell
+$env:PYTHONPATH = "src"
+$py = "C:\armin\projects\venv\Scripts\python.exe"
+
+# The example estimator: MUSIC with a closed-form gain, phase and position fit.
+& $py -X utf8 examples/my_estimator.py --quick   # 100 trials per cell, a few seconds
+& $py -X utf8 examples/my_estimator.py           # all 1,000 trials per cell, about 20 seconds
+```
+
+An estimator of your own, in a file `my_doa.py` that defines
+`estimate(covariance, calibration, n_sources)`:
+
+```powershell
+& $py -X utf8 -c "import my_doa; from radar_sim import doa_score as s; print(s.format_scores(s.score_estimator(my_doa.estimate, progress=print)))"
+```
+
+Other cells of a recorded run (any of the 348; the run folder is only read):
+
+```powershell
+& $py -X utf8 -c "import my_doa; from radar_sim import doa_score as s; print(s.format_scores(s.score_estimator(my_doa.estimate, cells=['s2_gain_x2.0_one_snr+10'], run_dir=r'data\track_d\d2-v2')))"
+```
+
+Tune an estimator on trials of another seed, never on the scored ones:
+`radar_sim.doa_diagnostic.trial_inputs(cell, trial, seed)` builds a trial
+with any seed, and the scorer always uses seed 20261231.
+
+The packaged reference (`src/radar_sim/reference/d2-v2/`) was made from the
+recorded main run with
+
+```powershell
+& $py -X utf8 -c "from radar_sim import doa_score as s; s.extract_reference(r'data\track_d\d2-v2', r'C:\scratch\score-reference')"
+```
+
+It copies nine columns of each cell file as text, so no value is rounded,
+with a manifest that names the run's commit and each source file's SHA-256,
+and it refuses an existing output folder. Its check: method 5b's RMSE and
+ratio from the extract equal those of the recorded `analysis.json`
+(`tests/test_doa_score.py`).
+
+The README's lead figure, `d2_readme_two12.8_snr+20.png`, is drawn by step 5
+of stage D2 and copied to `docs/figures/`.

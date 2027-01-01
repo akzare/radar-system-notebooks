@@ -1,0 +1,37 @@
+cff-version: 1.2.0
+message: "If you use this software or its results, please cite it as below."
+type: software
+title: "Radar System Notebooks: tested radar signal processing in Python"
+authors:
+  - given-names: "Armin"
+    family-names: "Zare Zadeh"
+version: "0.3.0"
+repository-code: "https://github.com/akzare/radar-system-notebooks"
+abstract: >-
+  Tested radar signal-processing building blocks in Python, taught by twelve
+  executed notebooks: radar equation, pulse compression, range-Doppler maps and
+  clutter, CFAR detection, arrays and direction finding, adaptive beamforming,
+  STAP, range migration, TDoA localization, IQ imbalance and vital signs. It
+  includes a benchmark that asks whether machine learning can beat calibrated
+  maximum-likelihood direction finding with an imperfect antenna array. In the
+  tested conditions it cannot: calibrated maximum likelihood came within 0.98
+  to 1.26 times the calibration-limited bound, so no model was trained. Any
+  other estimator can be scored on the same recorded trials.
+keywords:
+  - radar
+  - radar signal processing
+  - DSP
+  - direction of arrival
+  - DOA estimation
+  - array signal processing
+  - array calibration
+  - MUSIC
+  - maximum likelihood
+  - beamforming
+  - adaptive beamforming
+  - CFAR
+  - STAP
+  - pulse compression
+  - Cramer-Rao bound
+  - machine learning
+  - benchmark

@@ -17,5 +17,8 @@ notebooks = ["ipykernel", "matplotlib", "nbclient", "nbformat", "scikit-learn"]
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+radar_sim = ["reference/*/manifest.json", "reference/*/cells/*.csv"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

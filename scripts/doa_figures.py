@@ -1,4 +1,4 @@
-"""Draw the two figures of plan section 5.7 from a D2 analysis.json, as PNG files.
+"""Draw the two figures of plan section 5.7 and the README's lead figure from a D2 analysis.json, as PNG files.
 
     python scripts/doa_figures.py C:/scratch/d2-analysis/analysis.json --output C:/scratch/d2-figures
 
@@ -8,6 +8,11 @@ per source set, one file per snapshot count: fig1_outlier_rate_k020.png and fig1
 Figure 2: RMSE against the array-error scale (Study 2, all error types; scale 0 is the perfect array).
 Left column relative to the oracle's RMSE, right column relative to the calibration-limited bound, one
 row per SNR, one file per source set: fig2_rmse_ratio_one.png and fig2_rmse_ratio_two12.8.png.
+
+Lead figure of the README: one panel, two sources 12.8 degrees apart at SNR 20 dB, the RMSE in degrees
+against the error scale for MUSIC and maximum likelihood without calibration, calibrated maximum
+likelihood (5b) and the calibration-limited bound, each line named where it ends; large text, so that it
+reads on a phone: d2_readme_two12.8_snr+20.png.
 
 The script reads analysis.json only and writes only its PNG files; it refuses to overwrite one. Every
 plotted value is also in analysis.md (the table view). matplotlib comes from the [notebooks] extra; the
@@ -50,6 +55,27 @@ SCALES = (0.0, 0.5, 1.0, 2.0)
 GATE_RMSE_RATIO = 1.5
 # Readable names of the factors.
 SOURCE_NAMES = {"one": "one source", "two06.4": "two sources 6.4 deg apart", "two12.8": "two sources 12.8 deg apart"}
+# The README's lead figure: its file, source set and SNR (dB).
+README_NAME = "d2_readme_two12.8_snr+20.png"
+README_SOURCES = "two12.8"
+README_SNR = 20
+# Its three methods: the name a visitor reads, the color and the marker diameter (points). This figure shows
+# three methods only, so it uses the first three validated palette slots (the bound is a gray reference
+# line, not a series). Without calibration MUSIC and maximum likelihood nearly coincide, so MUSIC's larger
+# markers, drawn first, show as a ring around the other's.
+README_LINES = (("music", "MUSIC,\nno calibration", SERIES[1], 11.0), ("ml", "Maximum likelihood, no calibration", SERIES[2], 7.0), ("ml_reg", "Calibrated maximum likelihood", SERIES[0], 8.0))
+README_BOUND_NAME = "Best accuracy the\ncalibration data allows"
+# Where each name sits relative to the right end of its line: points above (+) or below (-).
+README_OFFSETS = {"music": -10.0, "ml": 7.0, "ml_reg": 7.0, "bound": -7.0}
+# Size (inches) and resolution, text size (points), line width and reference width (points).
+README_SIZE = (5.6, 4.4)
+README_DPI = 200
+README_FONT = 14.0
+README_LINE_PT = 2.5
+README_REF_PT = 2.0
+# Plain tick values of the log axis (deg), and its range.
+README_YTICKS = (0.05, 0.1, 0.2, 0.5, 1.0, 2.0)
+README_YLIM = (0.025, 3.5)
 
 
 def load_analysis(path) -> dict:
@@ -218,14 +244,97 @@ def figure2(analysis: dict, label: str, path: Path, plt) -> bool:
     return True
 
 
+def readme_series(analysis: dict) -> dict:
+    """The lead figure's four lines over SCALES: the RMSE (deg) of music, ml and ml_reg, and the bound (deg).
+
+    The bound is the root-mean-square calibration-limited bound of the cell's trials. analysis.json holds
+    it as ml_reg's RMSE over ml_reg's bound ratio, which is the bound over all trials only when ml_reg kept
+    every trial, so a cell where it did not is refused. A missing cell gives NaN in every line.
+
+    Parameters
+    ----------
+    analysis : dict
+        The content of analysis.json.
+    """
+    cells = analysis["cells"]
+    out = {"music": [], "ml": [], "ml_reg": [], "bound": []}
+    for scale in SCALES:
+        # Scale 0 is the perfect array (errors 'none'); the others have every error type at that scale.
+        errors = "none" if scale == 0 else "all"
+        cell_id = f"s2_{errors}_x{scale:.1f}_{README_SOURCES}_snr{README_SNR:+03d}"
+        if cell_id not in cells:
+            for values in out.values():
+                values.append(math.nan)
+            continue
+        methods = cells[cell_id]["methods"]
+        # RMSE over each method's own non-outlier trials, in degrees.
+        for method in ("music", "ml", "ml_reg"):
+            out[method].append(methods[method]["rmse_deg"])
+        reg = methods["ml_reg"]
+        if reg["kept"] != reg["trials"]:
+            raise ValueError(f"{cell_id}: ml_reg has outliers there, so its ratio does not give the bound over all trials")
+        # sqrt(sum e^2 / n) over sqrt(sum e^2 / sum B) is sqrt(sum B / n): the RMS bound in degrees.
+        out["bound"].append(reg["rmse_deg"] / reg["bound_ratio"])
+    return out
+
+
+def readme_figure(analysis: dict, path: Path, plt) -> bool:
+    """The README's lead figure, one panel readable on a phone; False (nothing written) without its cells.
+
+    Parameters
+    ----------
+    analysis : dict
+        The content of analysis.json.
+    path : Path
+        The PNG file to write.
+    plt : module
+        matplotlib.pyplot, already set to a file backend.
+    """
+    from matplotlib.ticker import FixedLocator, FuncFormatter, NullLocator
+
+    series = readme_series(analysis)
+    if not _finite_positive(series["bound"]):
+        return False
+    fig, ax = plt.subplots(figsize=README_SIZE)
+    fig.patch.set_facecolor(SURFACE)
+    _style(ax, log_y=True)
+    # Large tick labels for a small screen.
+    ax.tick_params(labelsize=README_FONT, length=4)
+    # The bound: a dashed gray reference line under the data, thicker than in the other figures.
+    ax.plot(SCALES, series["bound"], color=INK_2, linewidth=README_REF_PT, linestyle=(0, REF_DASH), zorder=1)
+    for method, _, color, marker_pt in README_LINES:
+        # One thick line per method, with a marker at each of the four scales (white edge: the surface ring).
+        ax.plot(SCALES, series[method], color=color, linewidth=README_LINE_PT, marker="o", markersize=marker_pt, markeredgecolor=SURFACE, markeredgewidth=1.5, solid_joinstyle="round", solid_capstyle="round", zorder=2)
+    # Each line's name at its right end, in primary ink: above the line for positive offsets, below otherwise.
+    names = [(method, text) for method, text, _, _ in README_LINES] + [("bound", README_BOUND_NAME)]
+    for key, text in names:
+        offset = README_OFFSETS[key]
+        ax.annotate(text, xy=(SCALES[-1], series[key][-1]), xytext=(0.0, offset), textcoords="offset points", ha="right", va="bottom" if offset > 0 else "top", fontsize=README_FONT, color=INK, linespacing=1.05)
+    # Plain numbers on both axes: the four scales, and fixed round values on the log axis (no minor ticks).
+    ax.set_xticks(SCALES)
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{value:g}"))
+    ax.yaxis.set_major_locator(FixedLocator(README_YTICKS))
+    ax.yaxis.set_minor_locator(NullLocator())
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{value:g}"))
+    ax.set_ylim(*README_YLIM)
+    ax.set_xlim(SCALES[0] - 0.08, SCALES[-1] + 0.08)
+    ax.set_xlabel("Array errors (0 = none, 1 = expected size)", fontsize=README_FONT, color=INK_2)
+    ax.set_ylabel("RMS direction error (degrees)", fontsize=README_FONT, color=INK_2)
+    ax.set_title("Two sources 12.8\N{DEGREE SIGN} apart, SNR 20 dB", fontsize=README_FONT + 1.0, color=INK, loc="left")
+    fig.tight_layout()
+    fig.savefig(path, dpi=README_DPI, facecolor=SURFACE)
+    plt.close(fig)
+    return True
+
+
 def main(argv=None) -> int:
     """Command-line entry point: 0 when the figures were written, 2 when an existing file would be overwritten."""
     parser = argparse.ArgumentParser(description="Draw the D2 figures (plan section 5.7) from analysis.json.")
     parser.add_argument("analysis", type=Path, help="analysis.json of python -m radar_sim.doa_analysis")
     parser.add_argument("--output", type=Path, required=True, help="folder for the PNG files (created if missing)")
     args = parser.parse_args(argv)
-    # The four files this script may write.
-    names = ["fig1_outlier_rate_k020.png", "fig1_outlier_rate_k200.png", "fig2_rmse_ratio_one.png", "fig2_rmse_ratio_two12.8.png"]
+    # The five files this script may write.
+    names = ["fig1_outlier_rate_k020.png", "fig1_outlier_rate_k200.png", "fig2_rmse_ratio_one.png", "fig2_rmse_ratio_two12.8.png", README_NAME]
     for name in names:
         if (args.output / name).exists():
             print(f"error: {args.output / name} exists; figures are never overwritten", file=sys.stderr)
@@ -247,6 +356,9 @@ def main(argv=None) -> int:
     for label, name in (("one", names[2]), ("two12.8", names[3])):
         if figure2(analysis, label, args.output / name, plt):
             written.append(name)
+    # The README's lead figure.
+    if readme_figure(analysis, args.output / names[4], plt):
+        written.append(names[4])
     print(f"Wrote {len(written)} figures to {args.output}: {', '.join(written) if written else 'none (no matching cells)'}")
     return 0
 

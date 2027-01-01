@@ -2,7 +2,13 @@
 
 ## Unreleased
 
-**README** (2027-01-01): it now opens with the Track D question, whether a learned DOA estimator can beat calibrated maximum likelihood, and its answer, no useful room in the tested conditions: the benchmark, its bounds and gate, the results with both figures, how to run it, and the words used. The DSP library and the notebooks follow, unchanged. `pyproject.toml` gets a matching description and keywords. No code, result, setting or limit changed.
+**README and scoring** (2027-01-01, after the finding; no recorded result, setting or limit changed, and no benchmark was run):
+- The README is rewritten for a first visit, in under 900 words: the question and its answer in plain words, one figure, three practical results, how to try it, how to test another estimator, the notebooks, links and limits. The glossary, the studies and methods, the pass mark and the results move to `docs/DOA_BENCHMARK.md`; the overview figure, the quick start, the module table, what was wrong in the original notebooks, the scope, the videos and contributing move to `docs/LIBRARY.md`. `pyproject.toml` gets a matching description and keywords.
+- New lead figure `docs/figures/d2_readme_two12.8_snr+20.png`, drawn by `scripts/doa_figures.py` from the recorded `d2-v2` analysis: two sources 12.8° apart at 20 dB, the RMSE in degrees against the error scale for MUSIC and maximum likelihood without calibration, calibrated maximum likelihood (5b) and the calibration-limited bound.
+- New module `radar_sim.doa_score` (`score-v1`): scores any estimator of (covariance, calibration captures, source count) on the recorded trials of the six gate cells, beside method 5b on the same trials, with the benchmark's metrics. Each trial is rebuilt from the seed and must match the recorded covariance digest and true angles. The package holds an extract of the recorded run for those cells (`src/radar_sim/reference/d2-v2/`: nine columns copied as text; package data in `pyproject.toml`).
+- New example `examples/my_estimator.py`: MUSIC with a closed-form gain, phase and position fit from the calibration captures.
+- `CITATION.cff`. `LICENSE.md` is unchanged.
+- Tests for each part, and 9 more planted bugs (126 in total).
 
 **Docs wording** (2027-01-01): the public documents refer to the author in the third person instead of addressing them, and the gate's first recomputation from the raw CSV files is credited to a separately written script. No result, setting or limit changed.
 
