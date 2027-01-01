@@ -5,6 +5,9 @@
 Each mutation edits one line of one module, runs the relevant test files, and restores the file. A
 mutation that no test catches ("SURVIVED") means a behaviour is not pinned down yet. Extend the list
 when you add code.
+
+Files are read and restored as bytes, so a module comes back byte for byte, line ends included. A target
+with a line break matches a module with either line end (LF or CRLF). The tests' output is read as UTF-8.
 """
 
 from __future__ import annotations
@@ -96,6 +99,52 @@ MUTATIONS = [
     ("calibration: bound angle derivative not Hermitian", S + "calibration.py", "derivs.append(term + term.conj().T)", "derivs.append(term)", ["calibration"]),
     ("calibration: capture derivative without the source power", S + "calibration.py", "dlist.append(pc * (e + e.conj().T))", "dlist.append(e + e.conj().T)", ["calibration"]),
     ("calibration: bound keeps the true array's powers on the reference model", S + "calibration.py", "p = p / np.outer(s, s.conj())", "p = p", ["calibration"]),
+    # Track D stage D2: checkpoint and resume.
+    ("checkpoint: an existing checkpoint is reused without --resume", S + "checkpoint.py", "if not resume:", "if False:", ["checkpoint"]),
+    ("checkpoint: resume accepts another fingerprint", S + "checkpoint.py", "if canonical_json(saved) != text:", "if False:", ["checkpoint"]),
+    ("checkpoint: writes go straight to the real file name", S + "checkpoint.py", 'temporary = path.with_name(path.name + ".tmp")', "temporary = path", ["checkpoint"]),
+    ("checkpoint: a damaged task file is not set aside", S + "checkpoint.py", "os.replace(path, target)", "target = path", ["checkpoint"]),
+    ("checkpoint: task files of another fingerprint are loaded", S + "checkpoint.py", 'elif record["fingerprint"] != self.digest:', "elif False:", ["checkpoint"]),
+    ("checkpoint: time left not divided by the tasks done", S + "checkpoint.py", "left = elapsed / done_now * (len(keys) - len(finished))", "left = elapsed * (len(keys) - len(finished))", ["checkpoint"]),
+    ("checkpoint: worker processes get two BLAS threads", S + "checkpoint.py", 'os.environ[name] = "1"', 'os.environ[name] = "2"', ["checkpoint"]),
+    ("checkpoint: outputs published without their check", S + "checkpoint.py", "    verify(partial)\n", "\n", ["checkpoint"]),
+    # Track D stage D2: the diagnostic's scene, methods, bounds, data checks and run.
+    ("doa_diagnostic: two sources a full separation from the center", S + "doa_diagnostic.py", "half = cell.separation_deg / 2.0", "half = cell.separation_deg", ["doa_diagnostic"]),
+    ("doa_diagnostic: signal amplitude p instead of sqrt(p)", S + "doa_diagnostic.py", "np.sqrt(power) * unit_s", "power * unit_s", ["doa_diagnostic"]),
+    ("doa_diagnostic: the oracle uses the ideal array", S + "doa_diagnostic.py", "return doa.ml_doa(r, true_model, k)", "return doa.ml_doa(r, IDEAL, k)", ["doa_diagnostic"]),
+    ("doa_diagnostic: calibrated ML uses the true array", S + "doa_diagnostic.py", 'calibrated = plain_model if name == "ml_plain" else reg_model', "calibrated = true_model", ["doa_diagnostic"]),
+    ("doa_diagnostic: calibrated MUSIC uses the true array", S + "doa_diagnostic.py", 'fitted = plain_model if name == "music_plain" else reg_model', "fitted = true_model", ["doa_diagnostic"]),
+    ("doa_diagnostic: MUSIC without forward-backward averaging", S + "doa_diagnostic.py", "r_fb = ar.forward_backward(r)", "r_fb = r", ["doa_diagnostic"]),
+    ("doa_diagnostic: bound prior scales with s instead of s^2", S + "doa_diagnostic.py", "prior = cell.scale**2 * SIGMA1", "prior = cell.scale * SIGMA1", ["doa_diagnostic"]),
+    ("doa_diagnostic: random streams depend on the cell", S + "doa_diagnostic.py", "streams = trial_streams(seed, cell.study, trial)", "streams = trial_streams(seed + len(cell.cell_id), cell.study, trial)", ["doa_diagnostic"]),
+    ("doa_diagnostic: data checks 100 times too lax", S + "doa_diagnostic.py", "CHECK_SE = 5.0", "CHECK_SE = 500.0", ["doa_diagnostic"]),
+    ("doa_diagnostic: checkpoint deleted before the outputs are published", S + "doa_diagnostic.py", "    publish(output_dir, write, verify, log=progress)\n", "    checkpoint.remove()\n    publish(output_dir, write, verify, log=progress)\n", ["doa_diagnostic"]),
+    # Track D stage D2: metrics and intervals.
+    ("doa_metrics: Wilson interval with the 90 % quantile", S + "doa_metrics.py", "WILSON_Z = 1.959964", "WILSON_Z = 1.644854", ["doa_metrics"]),
+    ("doa_metrics: an outlier rate of exactly 5 % counts as below the limit", S + "doa_metrics.py", "while i > 0 and rates[i - 1] < limit:", "while i > 0 and rates[i - 1] <= limit:", ["doa_metrics"]),
+    ("doa_metrics: estimates matched without sorting", S + "doa_metrics.py", "est = np.sort(np.asarray(estimates, dtype=float), axis=1)", "est = np.asarray(estimates, dtype=float)", ["doa_metrics"]),
+    ("doa_metrics: bound ratio as a mean of per-trial ratios", S + "doa_metrics.py", "return math.nan if b.sum() == 0 else math.sqrt(sq.sum() / b.sum())", "return math.nan if b.sum() == 0 else math.sqrt(float(np.mean(sq[b > 0] / b[b > 0])))", ["doa_metrics"]),
+    ("doa_metrics: bootstrap RMSE pairs the sums of different resamples", S + "doa_metrics.py", "return np.sqrt(_ratio_or_nan(counts @ sq, counts @ count.astype(float)))", "return np.sqrt(_ratio_or_nan(counts[::-1] @ sq, counts @ count.astype(float)))", ["doa_metrics"]),
+    ("doa_metrics: too few estimates is not an outlier", S + "doa_metrics.py", "too_few = np.asarray(found) < k", "too_few = np.asarray(found) < 0", ["doa_metrics"]),
+    ("doa_metrics: lower percentile one rank too high", S + "doa_metrics.py", "low = v[int(math.floor(alpha * v.size))]", "low = v[int(math.floor(alpha * v.size)) + 1]", ["doa_metrics"]),
+    # Track D stage D2: the gate (plan section 6).
+    ("doa_analysis: gate RMSE ratio limit 1.4 instead of 1.5", S + "doa_analysis.py", "GATE_RMSE_RATIO = 1.5", "GATE_RMSE_RATIO = 1.4", ["doa_analysis"]),
+    ("doa_analysis: gate lower limit 1.19 instead of 1.2", S + "doa_analysis.py", "GATE_RMSE_LOWER = 1.2", "GATE_RMSE_LOWER = 1.19", ["doa_analysis"]),
+    ("doa_analysis: gate outlier difference 4 points instead of 5", S + "doa_analysis.py", "GATE_RATE_DIFFERENCE = 0.05", "GATE_RATE_DIFFERENCE = 0.04", ["doa_analysis"]),
+    ("doa_analysis: the gate is read although a data check failed", S + "doa_analysis.py", "    if not all(check.passed for check in checks):\n", "    if False:\n", ["doa_analysis"]),
+    # Track D stage D2, benchmark d2-v2: the solver, the two-step run, the shared fits and their repeat check.
+    ("calibration: the Levenberg-Marquardt solver, whose plain fits were not repeatable", S + "calibration.py", 'SOLVER_METHOD = "trf"', 'SOLVER_METHOD = "lm"', ["calibration"]),
+    ("checkpoint: a step takes the other steps' finished tasks for foreign ones", S + "checkpoint.py", "unknown = sorted(set(loaded) - own - other)", "unknown = sorted(set(loaded) - own)", ["checkpoint"]),
+    ("checkpoint: read skips the validation", S + "checkpoint.py", 'problem = None if validate is None else validate(key, record["value"])', "problem = None", ["checkpoint"]),
+    ("checkpoint: read accepts a task of another fingerprint", S + "checkpoint.py", 'if record["fingerprint"] != self.digest:\n            raise ValueError(f"{path} belongs to other settings")', 'if False:\n            raise ValueError(f"{path} belongs to other settings")', ["checkpoint"]),
+    ("doa_diagnostic: fit blocks overlap by one trial", S + "doa_diagnostic.py", "min(first + FIT_BLOCK, trials) - 1)", "min(first + FIT_BLOCK, trials))", ["doa_diagnostic"]),
+    ("doa_diagnostic: the repeat check always passes", S + "doa_diagnostic.py", "repeatable = int(same)", "repeatable = 1", ["doa_diagnostic"]),
+    ("doa_diagnostic: every trial of a cell gets the first trial's fits", S + "doa_diagnostic.py", "run_trial(cell, trial, s.seed, fits[trial])", "run_trial(cell, trial, s.seed, fits[0])", ["doa_diagnostic"]),
+    ("doa_diagnostic: cells fit again instead of reading the shared fits", S + "doa_diagnostic.py", "if checkpoint is not None:", "if False:", ["doa_diagnostic"]),
+    ("doa_diagnostic: the check 'Fits repeatable' ignores the flag", S + "doa_diagnostic.py", 'bad = int(np.sum(tab["fits_repeatable"] != 1))', "bad = 0", ["doa_diagnostic"]),
+    ("doa_diagnostic: a pipe in a limit splits its table cell", S + "doa_diagnostic.py", r'return text.replace("|", "\\|")', "return text", ["doa_diagnostic", "doa_analysis"]),
+    # Track D stage D2, audit C4: the analysis pairs trials by row.
+    ("doa_analysis: a cell file with its trials out of order is read", S + "doa_analysis.py", "if trial_column != [float(t) for t in range(trials)]:", "if False:", ["doa_analysis"]),
 ]
 
 
@@ -107,19 +156,36 @@ def clear_bytecode() -> None:
 
 def tests_fail(fragments) -> bool:
     files = sorted(str(p) for frag in fragments for p in (ROOT / "tests").glob(f"test_*{frag}*.py"))
-    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    # The tests write UTF-8 (pytest prints characters such as a plus-minus sign), and their output is read as
+    # UTF-8, so no reader thread fails on a byte of another code page. Only the exit code decides the verdict.
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONIOENCODING": "utf-8"}
     try:
-        result = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *files], cwd=ROOT, capture_output=True, text=True, env=env, timeout=TIMEOUT_S)
+        result = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *files], cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace", env=env, timeout=TIMEOUT_S)
     except subprocess.TimeoutExpired:
         return True  # a mutation that makes the tests hang is noticed (by the timeout) as surely as one that fails them
     return result.returncode != 0
+
+
+def mutated_text(original: str, old: str, new: str):
+    """original with the first occurrence of old replaced by new, or None if old does not occur.
+
+    A target with a line break is tried with LF line ends first, then with CRLF (a module checked out on
+    Windows), and the new text gets the same line ends; every other character stays as it was.
+    """
+    for ending in ("\n", "\r\n"):
+        # The target and its replacement written with this line end.
+        old_here = old.replace("\n", ending)
+        if old_here in original:
+            return original.replace(old_here, new.replace("\n", ending), 1)
+    return None
 
 
 def restore_leftovers() -> None:
     """Undo an interrupted run: a ``*.mutation-backup`` file next to a module means the module may still be mutated."""
     for backup in ROOT.rglob("*.mutation-backup"):
         target = backup.with_name(backup.name[: -len(".mutation-backup")])
-        target.write_text(backup.read_text())
+        # Bytes, so the module comes back exactly as it was.
+        target.write_bytes(backup.read_bytes())
         backup.unlink()
         print(f"restored {target.relative_to(ROOT)} from an interrupted run")
 
@@ -129,18 +195,20 @@ def main() -> int:
     survivors = []
     for description, rel, old, new, fragments in MUTATIONS:
         path = ROOT / rel
-        original = path.read_text()
-        if old not in original:
+        # The module's exact bytes, restored after the tests; its text is UTF-8 (src/ is ASCII).
+        original_bytes = path.read_bytes()
+        mutated = mutated_text(original_bytes.decode("utf-8"), old, new)
+        if mutated is None:
             print(f"SKIPPED  {description}: target text not found (code changed?)")
             continue
         backup = path.with_name(path.name + ".mutation-backup")
-        backup.write_text(original)  # survives a kill; restore_leftovers() uses it on the next start
+        backup.write_bytes(original_bytes)  # survives a kill; restore_leftovers() uses it on the next start
         clear_bytecode()
-        path.write_text(original.replace(old, new, 1))
+        path.write_bytes(mutated.encode("utf-8"))
         try:
             caught = tests_fail(fragments)
         finally:
-            path.write_text(original)
+            path.write_bytes(original_bytes)
             backup.unlink()
             clear_bytecode()
         print(f"{'CAUGHT  ' if caught else 'SURVIVED'} {description}")

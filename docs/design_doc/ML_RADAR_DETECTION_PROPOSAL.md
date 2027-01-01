@@ -1,8 +1,13 @@
 # ML-assisted radar processing: Track D plan
 
 **Status:** revision 3 with Amendment 1, 2026-12-30. Simulator-only. This is
-the active plan: Track D, stages D1 and D2, then a decision gate. Nothing in
-it is implemented yet. No model is trained under this plan.
+the active plan: Track D, stages D1 and D2, then a decision gate. D1 is
+implemented and verified (PR 1, 2026-12-31). D2's settings are frozen in
+§5.10 (2026-12-31), and its code and tests are written (PR 2). **D2's main
+run was made on 2027-01-01, and the gate failed** (§6, Result): no useful
+room for ML in the tested conditions
+([`TRACK_D_FINDING.md`](../TRACK_D_FINDING.md)). D3 does not start. No
+model is trained under this plan.
 
 **Inputs**, in order of precedence:
 
@@ -25,7 +30,7 @@ it is implemented yet. No model is trained under this plan.
 
 | Track | Question | Status |
 |---|---|---|
-| D | Does a learned DOA estimator have real room to improve on the strongest classical method when the array has errors? | Active (§1–§7) |
+| D | Does a learned DOA estimator have real room to improve on the strongest classical method when the array has errors? | Gate failed 2027-01-01: no useful room for ML in the tested conditions; D3 not started (§6) |
 | A, B | Can ML choose the clutter-processing and CFAR profile sooner than conventional search? | Deferred, unchanged: [`DEFERRED_TRACKS.md`](DEFERRED_TRACKS.md) §4–§10 |
 | C | Can a learned detector replace CFAR? | Deferred, unchanged: [`DEFERRED_TRACKS.md`](DEFERRED_TRACKS.md) §12 |
 
@@ -141,6 +146,32 @@ The package keeps NumPy and SciPy as its only dependencies.
     explains, in plain words and equations, every model and algorithm of
     Track D, the words used, the files and the results so far. Each phase
     updates it with what it implemented.
+13. **Checkpoint and resume for long runs** (your requirement of
+    2026-12-31, after an interrupted 3-hour SerDes run lost all its data).
+    Every tool whose run takes more than a few minutes:
+    - splits the work into tasks (in D2, one task is one cell) and saves
+      each finished task at once: a temporary file, `fsync`, then a rename;
+    - keeps the tasks in `<output>.checkpoint/`, with a fingerprint of the
+      settings, the seed, the git commit and the versions, and no
+      timestamps;
+    - refuses an existing checkpoint without `--resume`, and refuses
+      `--resume` when the fingerprint differs. Otherwise only the missing
+      tasks run;
+    - derives every random stream from cell and trial numbers, never from
+      the order of the tasks or the number of workers, so a resumed run
+      gives byte-identical results;
+    - writes run times and memory, which are not repeatable, to a separate
+      file that is not part of that comparison;
+    - writes the final outputs to a temporary folder, checks them, renames
+      the folder, and only then deletes the checkpoint;
+    - prints one line per finished task with the count and the time left,
+      gives each worker one BLAS thread, and has a `--workers` option.
+
+    Tests kill a run partway, resume it and compare the result with an
+    uninterrupted run. They also cover a damaged task file and a wrong
+    fingerprint, with planted bugs. The long-run rules for you (WSL with
+    `nohup`, `python3 -u`, keeping the PC awake, spotting a stall,
+    resuming) are in [`ML_RADAR_COMMANDS.md`](ML_RADAR_COMMANDS.md).
 
 ### 2.3 Calibration rule
 
@@ -519,13 +550,32 @@ number of sources (§10).
    with its data checks, and `measure=` (§5.9).
 4. The analysis tool and the figure script (§5.9).
 5. The audit of the tools and of the `--quick` data (§2.2 item 11).
+   **Done 2027-01-01:** [`TRACK_D_D2_AUDIT.md`](../TRACK_D_D2_AUDIT.md).
+   Four findings, none high, none affecting method 5b, the oracle or the
+   bounds. Decided 2027-01-01: benchmark `d2-v2` is kept for the main run.
+   - Fixed in PR 2 before the main run, with no change of data, settings
+     or limits:
+     - C3: the unit of the fits' error column, stated in the docs and in
+       the code comment;
+     - C4: the analysis refuses a cell file whose trials are not 0 to
+       T − 1 in order, because the paired bootstrap matches trials by row.
+   - Open, for the PR with audit B2 to B6:
+     - C1: `spectrum_doa` can return the edge of its ±0.5° refinement
+       window on the slope of a stronger peak (methods 1, 2, 4a and 4b; 1
+       of 260 Bartlett estimates in the quick run). `analysis.md` states it
+       as a known limit of those methods.
+     - C2: `ml_doa`'s one-angle-at-a-time refinement can stop on a ridge,
+       seen only with the nearly singular plain fit, in outlier trials.
 6. The D2 section of [`ML_RADAR_COMMANDS.md`](ML_RADAR_COMMANDS.md), with
    the time estimated from `--quick`, and the D2 part of
    [`ML_RADAR_ALGORITHM_AND_MODEL.md`](ML_RADAR_ALGORITHM_AND_MODEL.md).
-7. You run the full diagnostic and the analysis tool.
+7. You run the full diagnostic and the analysis tool. **Done 2027-01-01:**
+   `data\track_d\d2-v2` at commit `360ea34`, 2.31 hours with 6 workers,
+   every data check passed.
 8. On your request, Claude checks the run's data checks, analyzes the
    output and records the result against the gate (§6): in PR 2 if it is
-   still open, otherwise in a small follow-up PR.
+   still open, otherwise in a small follow-up PR. **Done 2027-01-01, in
+   PR 2:** the gate fails (§6, Result).
 
 ### 5.2 First commit: freeze the settings
 
@@ -672,7 +722,7 @@ tool. Both are package modules (names proposed):
   5. the figures;
   6. a table of the output files.
 - **Data folders.** Every run writes to its own new folder under
-  `data\track_d\` (planned: `data\track_d\d2-v1\`).
+  `data\track_d\` (planned: `data\track_d\d2-v2\`).
   - The folder stays local and out of git; PR 2 adds `/data/` to
     `.gitignore`.
   - No folder is changed after its run, except that the analysis tool may
@@ -682,6 +732,161 @@ tool. Both are package modules (names proposed):
 - **Claude's analysis** of your run reads the analysis tool's output. When
   Claude reruns the tool, it writes with `--output` to a scratch folder
   outside the repository, never into the recorded run.
+- **Long runs** (§2.2 item 13). The measurement tool keeps every finished
+  task (a block of calibration fits, or a cell) in `<output>.checkpoint/`;
+  after a stop, the same command with `--resume` runs only the missing
+  tasks, and the result is
+  byte-identical to an uninterrupted run, except for `performance.json`.
+  The commands file gives the rules for running it.
+- **Calibration convergence.** Every trial records whether each of its two
+  fits converged (you saw the plain fit fail in about 1 of 250 trials). The
+  analysis reports the rate per condition. A fit that did not converge is
+  used as it is.
+
+### 5.10 Frozen settings (2026-12-31)
+
+This section is the first commit of PR 2 (§5.2). You accepted the planning
+values of §8 items 5 to 11 and 14 on 2026-12-31. Everything below is fixed
+before any run. Benchmark version: **`d2-v2`**, recorded in every output
+(`d2-v1` until the change of 2026-12-31 at the end of this section).
+
+**Scene**
+
+| Setting | Value |
+|---|---|
+| Array | 8 elements, half-wavelength spacing, known source count |
+| Noise | Complex white Gaussian, power σ² = 1 per element |
+| SNR | p / σ² per source and per element; every source has the same power p |
+| Sources | Uncorrelated complex Gaussian signals; no coherent sources (§8 item 10) |
+| Center angle | c = w u with u uniform on [−1, 1]; w = 2° or 60° (§5.5, §5.6) |
+| Two sources | θ₁ = c − Δ/2 and θ₂ = c + Δ/2, with Δ = 6.4° or 12.8° |
+| Calibration | New calibration data in every trial of both studies, by the rule of §2.3. Both fits run in every trial, once per condition (the change at the end of this section). In Study 1 they fit a perfect array, so the calibrated methods pay only for calibration noise and, with the plain fit, for its null direction (§4.6) |
+| Array errors (Study 2) | Drawn in every trial (§4.5) |
+
+**Cells.** One cell is one combination of the factors below; one cell task
+of the measurement tool is one cell (the fit tasks come first, see the
+change at the end of this section).
+
+| Study | Factors | Cells |
+|---|---|---|
+| 1 | SNR −20 to +20 dB in 2 dB steps (21) × snapshots 20 and 200 × sources (one; two, 6.4° apart; two, 12.8° apart) × center width 2° and 60° | 252 |
+| 2 | Errors (gain, phase, position, coupling, all) × scale 0.5, 1 and 2, plus scale 0 once (no errors) × SNR 0, 10 and 20 dB × sources (one; two, 12.8° apart); 100 snapshots; center width 60° | 96 |
+
+- **Trials per cell:** 1,000 (§8 item 8), 348,000 in total. If the
+  `--quick` timing rules this out, a separate commit with its reason
+  changes it before the full run.
+- **Quick mode** (`--quick`, not for analysis): 10 trials per cell in 16
+  cells. Study 1: width 2°, SNR 0 and 10 dB, both snapshot counts, all
+  three source sets. Study 2: all errors at scale 1, and scale 0; 10 dB;
+  both source sets.
+
+**Random numbers** (§2.2 item 5). Each trial has five named streams, in this
+order: angles, source signals, noise, array errors, calibration data. Stream
+j of trial t in study s comes from `SeedSequence(seed, spawn_key=(s, t, j))`,
+with the root seed 20261231. New streams get new numbers at the end.
+
+- So a stream depends only on the study, the trial number and its name,
+  never on the order of the cells or the number of workers.
+- **Common random numbers across cells:** trial t of a study uses the same
+  draws in every cell. The cell only scales them (SNR, error scale) or uses
+  part of them (the first source, the first 20 of 200 snapshots, the error
+  types that are on). Differences between SNRs, scales and conditions
+  therefore come from the factor, not from new luck, as between methods.
+  Cells are still evaluated, and the gate decided, cell by cell.
+- Every method of a trial gets the same sample covariance.
+
+**Methods** (§5.4). The searches use D1's defaults: spectrum peaks on a 0.2°
+grid, maximum likelihood on a 0.5° grid, both refined within ±0.5° in
+0.005° steps, at most 20 alternating passes. The regularized fit uses the
+scale-1 prior Σ₁ and the noise weights sᵢ² (§4.6).
+
+**Bounds.** The stochastic Cramér-Rao bound for the true array, and the
+calibration-limited bound with the prior of the scale under test,
+s² Σ₁, for all four error types (§8 item 14). At scale 0, including all of
+Study 1, the calibration-limited bound is the Cramér-Rao bound for the true
+array.
+
+**Metrics** (§5.7):
+
+| Metric | Definition |
+|---|---|
+| Matching | Estimates and true angles both sorted: this minimizes the total squared error (§8 item 6) |
+| Error | Estimate minus true angle, in degrees |
+| Outlier | Any source's error above 6.4° in magnitude, or fewer estimates than sources |
+| Outlier rate | Its fraction of the trials; 95% Wilson score interval, z = 1.959964 (§8 item 7) |
+| Threshold SNR | The lowest SNR of the grid from which the outlier rate is below 5% at that SNR and every higher one; "above +20 dB" if the rate at +20 dB is 5% or more, "at or below −20 dB" if it is below 5% everywhere (§8 item 11) |
+| RMSE | √(Σe² / n) over the non-outlier trials, pooled over sources |
+| Ratio to the bound | √(Σe² / ΣB) over the same non-outlier trials and sources, B the calibration-limited bound |
+| Ratio to the oracle | RMSE over RMSE of the oracle, each over its own non-outlier trials |
+| Bias | Mean error over the non-outlier trials, pooled over sources |
+| Intervals of RMSE, ratios, rate differences and the threshold SNR | Paired bootstrap over trials: 2,000 resamples, 95% percentile interval, resampling seed 20261231; the same resampled trials for every method and SNR of a study |
+| Calibration | Each fit's convergence rate (Wilson interval) and the 5th, 50th and 95th percentiles of its condition number, per condition |
+| Calibrated span | The share of trials with every source inside ±40°, and method 5b's outlier rate and RMSE separately for those trials and for the rest (§8 item 5), outside the gate |
+| Runtime | Wall time per estimate for each method, each calibration fit and each bound, per cell, in `performance.json` (§8 item 9) |
+| Peak memory | `tracemalloc` peak per method, in a separate short pass after the main run: one trial of a two-source cell of each study, in `performance.json` |
+
+The gate (§6) is unchanged. It needs a full run: every cell, 1,000 trials,
+no `--quick`, and every data check passed.
+
+**Data checks.** `report.md` and the analysis compute them per cell from the
+run's own data. A run passes a check if every cell passes it. T is the
+number of trials, k the number of sources, K the number of snapshots, s
+the error scale, and SE a standard error.
+
+| Check | Limit |
+|---|---|
+| No NaN | None outside the padding (the second true angle of one source; estimate slots beyond the number found); every bound finite and positive |
+| Angles | \|c\| ≤ w; the separation equals Δ to 1e-9°; the mean of c / w within 5 SE of 0, SE = 1/√(3T) |
+| Realized SNR | Mean realized source power over p within 5 SE of 1, SE = 1/√(kKT); mean realized noise power over σ² within 5 SE of 1, SE = 1/√(8KT) |
+| Array errors | Zero in Study 1, at scale 0 and for every type that is off. For each type that is on: every value within s times its range, and the mean square within 5 SE of (sW)²/3, SE = (sW)² √(4/45) / √(MT), W the scale-1 range, M = 8 values per array (7 for coupling) |
+| Calibration | Every trial's captures at −40°, 0° and +40° with 100 snapshots; the mean of (λ₁ − σ̂²) / (p‖a‖²) over captures and trials within 5 SE of 1, SE = 1/√(300T) |
+| Identical inputs | Every method of every trial received the same sample covariance (a digest of it, compared in the trial) |
+| Study 1 oracle | The oracle's estimates equal those of method 3 exactly, because the true array is the ideal one |
+| Bounds | The calibration-limited bound is at least the Cramér-Rao bound (to 1e-9, relative), and equal to it at scale 0 |
+| Fits repeatable (added in `d2-v2`) | Each fit task fits its first trial a second time, after the other trials of its block; both results are bit-identical |
+| Common random numbers | c / w equal in every cell of a study (to 1e-12); the fit columns equal in every cell of a condition |
+
+**Outputs** of `python -m radar_sim.doa_diagnostic`, in the run folder:
+
+| File | Content | Repeatable |
+|---|---|---|
+| `manifest.json` | Benchmark version, settings, cells, seed, git commit, a digest of the package source, versions, the command without `--output`, `--workers` or `--resume` | Yes |
+| `report.md` | The data checks first, the fits' convergence, then the outlier rate of every method in every cell | Yes |
+| `cells/<cell>.csv` | One row per trial: true angles, the estimates of all 8 methods, both bounds, both fits' convergence, condition number and error, the data-check quantities | Yes |
+| `performance.json` | Run times, peak memory, the commands and workers used | No: excluded from the byte-identical comparison |
+
+**Checkpoint and resume** (§2.2 item 13). A run has two steps of tasks: fit
+tasks (50 trials of one condition each), then cells. The fingerprint is
+`manifest.json`. A damaged task file is renamed `.damaged`, reported, and
+its task runs again. The analysis tool reads the finished run folder only.
+
+**Change of 2026-12-31: benchmark `d2-v2`, before any full run.** The quick
+run of `d2-v1` failed its data check "Common random numbers" in the plain
+fit's columns: the plain fit differed between cells of one condition,
+although every cell fits the same captures.
+
+- **Cause.** SciPy's Levenberg-Marquardt solver (`lm`, MINPACK), on the
+  nearly singular plain fit (§4.6), gave results that depended on what the
+  process had computed before: the same inputs took a 65- or a 67-evaluation
+  path, in one process and between fresh processes. The regularized fit was
+  not affected. Probes are recorded in `docs/VALIDATION.md` §5b.
+- **Changes.** No setting above changes: scene, cells, streams, methods,
+  bounds, metrics, the limits of the existing data checks and the gate stay
+  as they are.
+  1. Both fits use SciPy's trust-region reflective solver (`trf`), with the
+     same tolerances and the same cap of 2,000 evaluations (D1's
+     `calibration` module). It repeated its results bit for bit in every
+     test.
+  2. The fits of a trial are computed once per calibration condition (study,
+     error set, scale), in checkpointed fit tasks of 50 trials, before the
+     cells. Every cell reads its condition's fits. By common random numbers
+     these are the fits every cell would compute itself, and the run time
+     falls from about 97 CPU-hours (the `d2-v1` quick run's estimate) to the
+     estimate in `ML_RADAR_COMMANDS.md`.
+  3. A new data check, "Fits repeatable" (table above), recorded per trial in
+     the column `fits_repeatable`.
+- **Kept.** "Common random numbers" stays; with shared fits it now tests that
+  every cell read its own condition's fits.
 
 ## 6. Decision gate after D2
 
@@ -719,6 +924,32 @@ How the gate is read:
 | Fails | Recommend stopping, and draft the finding "calibration plus maximum likelihood is enough" |
 | Passes | Name the cells with room. Then, first, test classical joint estimation of the angles and the array errors, in its own PR, with its criterion fixed before its run (§8 item 15). Only then propose a D3 plan. D3 does not start without your approval |
 
+### Result (2027-01-01): the gate fails
+
+Read on the full main run `data\track_d\d2-v2` (benchmark `d2-v2`, commit
+`360ea34`), whose ten data checks all pass:
+
+| Gate cell | Method 5b: RMSE / bound [95 %] | Outlier rate 5b − oracle [95 %] | Room |
+|---|---|---|---|
+| `s2_all_x1.0_one_snr+00` | 1.02 [0.97, 1.08] | 0.000 [0.000, 0.000] | no |
+| `s2_all_x1.0_one_snr+10` | 1.04 [0.99, 1.10] | 0.000 [0.000, 0.000] | no |
+| `s2_all_x1.0_one_snr+20` | 1.13 [1.07, 1.20] | 0.000 [0.000, 0.000] | no |
+| `s2_all_x1.0_two12.8_snr+00` | 0.98 [0.94, 1.03] | 0.000 [0.000, 0.000] | no |
+| `s2_all_x1.0_two12.8_snr+10` | 1.04 [1.00, 1.09] | 0.000 [0.000, 0.000] | no |
+| `s2_all_x1.0_two12.8_snr+20` | 1.26 [1.19, 1.33] | 0.000 [0.000, 0.000] | no |
+
+- **Neither rule is met in any cell.** Methods 5b and 6 had no outliers in
+  these cells.
+- **The gate was recomputed twice from the raw CSV files**, by you and by
+  an independent script. All six ratios, outlier rates and decisions match
+  ([`VALIDATION.md`](../VALIDATION.md) §5c).
+- **The next step follows the table above.** The finding "calibration plus
+  maximum likelihood is enough" is written as
+  [`TRACK_D_FINDING.md`](../TRACK_D_FINDING.md): no useful room for ML in
+  the tested conditions, with its limits.
+- **Stopping.** Classical joint estimation (§8 item 15) is not needed,
+  and D3 does not start.
+
 ## 7. D3, for context only (not implemented)
 
 One small MLP that estimates the array-error parameters from the same
@@ -742,7 +973,7 @@ A D3 plan would also have to settle:
 ## 8. Open points
 
 Points that the brief leaves open, with their status. On 2026-12-30 you
-decided items 1 to 4 and 12, and the center angle of item 5 (Appendix A).
+decided items 1 to 4 and 12, and the center angle of item 5 (Appendix A); on 2026-12-31 item 13, and items 5 to 11 and 14 (§5.10).
 Each open item has a planning value that stands until the phase shown
 decides it.
 
@@ -752,17 +983,17 @@ decides it.
 | 2 | D2 shows the bound for the true array, but D1's list does not extend `stochastic_crb` | D1 adds the array model to `stochastic_crb`, tested against numerical derivatives. The default stays unchanged | Decided 2026-12-30 |
 | 3 | Coupling: reciprocal or not | Reciprocal (§4.5). Non-reciprocal coupling cannot be identified from three captures when positions are fitted too. Even reciprocal coupling cannot be told apart from position errors at zero coupling (§4.6) | Decided 2026-12-30 |
 | 4 | Which error types the calibration fits | All four, in every condition and in Study 1, by both fits (§4.6): the calibration does not know which errors are present | Decided 2026-12-30 (Amendment 1 A) |
-| 5 | Source angles | **Center angle:** Study 2 uniform over ±60°; Study 1 uniform over ±2° (main result) and ±60° (second result). **Planning, for the rest:** equal powers and uncorrelated sources, the same draw for every method. Also reported, outside the gate: whether every source lay inside the calibrated span (±40°). The 6.4° outlier limit is defined at broadside, so it is stricter near ±60°, where the beam is wider. It is the same for every method | Center angle decided 2026-12-30 (Amendment 1 D); the rest in PR 2, first commit |
-| 6 | Matching estimates to sources | The permutation with the smallest total squared error | PR 2 |
-| 7 | Interval methods | Wilson score intervals for rates; a paired bootstrap over trials (2,000 resamples) for ratios, differences and the threshold SNR | PR 2 |
-| 8 | Trials per cell | 1,000, about ±1.4 percentage points at a 5% rate, unless the `--quick` timing rules it out | PR 2 |
-| 9 | Runtime and memory | Wall time per estimate, with the calibration timed separately. Peak memory from `tracemalloc`, in a separate short pass so that it does not slow the main run | PR 2 |
-| 10 | Coherent sources | None in D2, because the brief's studies have none, so spatial smoothing is not used there. D1's tests cover coherent sources | PR 2 |
-| 11 | Threshold outside the grid | Reported as "above +20 dB" or "at or below −20 dB" | PR 2 |
+| 5 | Source angles | **Center angle:** Study 2 uniform over ±60°; Study 1 uniform over ±2° (main result) and ±60° (second result). **Planning, for the rest:** equal powers and uncorrelated sources, the same draw for every method. Also reported, outside the gate: whether every source lay inside the calibrated span (±40°). The 6.4° outlier limit is defined at broadside, so it is stricter near ±60°, where the beam is wider. It is the same for every method | Center angle decided 2026-12-30 (Amendment 1 D); the rest decided 2026-12-31 (§5.10) |
+| 6 | Matching estimates to sources | The permutation with the smallest total squared error | Decided 2026-12-31 (§5.10) |
+| 7 | Interval methods | Wilson score intervals for rates; a paired bootstrap over trials (2,000 resamples) for ratios, differences and the threshold SNR | Decided 2026-12-31 (§5.10) |
+| 8 | Trials per cell | 1,000, about ±1.4 percentage points at a 5% rate, unless the `--quick` timing rules it out | Decided 2026-12-31 (§5.10) |
+| 9 | Runtime and memory | Wall time per estimate, with the calibration timed separately. Peak memory from `tracemalloc`, in a separate short pass so that it does not slow the main run | Decided 2026-12-31 (§5.10) |
+| 10 | Coherent sources | None in D2, because the brief's studies have none, so spatial smoothing is not used there. D1's tests cover coherent sources | Decided 2026-12-31 (§5.10) |
+| 11 | Threshold outside the grid | Reported as "above +20 dB" or "at or below −20 dB" | Decided 2026-12-31 (§5.10) |
 | 12 | D2 needs multi-source estimates from the Bartlett and MUSIC spectra, which the brief's D1 list lacks | D1 adds them (§4.2) | Decided 2026-12-30 |
 | 13 | Nuisance parameters of the calibration-limited bound | Each calibration capture and the trial have their own unknown source powers and noise power | Decided 2026-12-31 |
-| 14 | The prior inside the calibration-limited bound at scales other than 1. The gate uses scale 1 only, where the two readings agree | The prior of the scale under test. At scale 0 the errors are known to be zero, so the bound equals `stochastic_crb` for the true array | PR 2, first commit |
-| 15 | The step after a passed gate: classical joint estimation of angles and array errors (Amendment 1 C) | Its method, and the criterion that decides whether a D3 plan follows, are fixed in its own plan before its run | Only if the gate passes |
+| 14 | The prior inside the calibration-limited bound at scales other than 1. The gate uses scale 1 only, where the two readings agree | The prior of the scale under test. At scale 0 the errors are known to be zero, so the bound equals `stochastic_crb` for the true array | Decided 2026-12-31 (§5.10) |
+| 15 | The step after a passed gate: classical joint estimation of angles and array errors (Amendment 1 C) | Its method, and the criterion that decides whether a D3 plan follows, are fixed in its own plan before its run | Not needed: the gate failed on 2027-01-01 (§6, Result) |
 
 ## 9. What the repository has today
 
