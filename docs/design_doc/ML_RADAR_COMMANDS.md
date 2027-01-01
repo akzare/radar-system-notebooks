@@ -51,7 +51,7 @@ All folders are under `data\track_d\`.
 | Stage | Command | Question | Time | Result |
 |---|---|---|---|---|
 | D1 | Tests and one probe | Are the estimators, the error model, the calibration and the bounds right? | Minutes | Verified 2026-12-31: 54 D1 tests, 71 planted bugs caught |
-| D2 | `radar_sim.doa_diagnostic`, then `radar_sim.doa_analysis` | Does calibrated maximum likelihood leave room for ML? | About 2 to 3 hours on the 8-thread laptop (measured by the quick run, Step 2) | Benchmark `d2-v2`: tests, planted bugs and the quick run passed on 2026-12-31; audit 2027-01-01 (`docs/TRACK_D_D2_AUDIT.md`), its C3 and C4 fixed the same day; main run not yet |
+| D2 | `radar_sim.doa_diagnostic`, then `radar_sim.doa_analysis` | Does calibrated maximum likelihood leave room for ML? | 2.31 hours with 6 workers on the 8-thread laptop (main run, 2027-01-01) | Benchmark `d2-v2`: tests, planted bugs and the quick run passed on 2026-12-31; audit 2027-01-01 (`docs/TRACK_D_D2_AUDIT.md`), its C3 and C4 fixed the same day. Main run 2027-01-01: every data check passed, and **the gate fails**: no useful room for ML in the tested conditions (`docs/TRACK_D_FINDING.md`). D3 does not start |
 
 ## 1. Set up the environment
 
@@ -296,6 +296,11 @@ run.
 tasks, then 348 cells of 1,000 trials. Read [Long runs](#long-runs) first:
 run it in WSL, with the PC kept awake. More workers than physical cores
 gain little; on another machine, its own quick run gives the estimate.
+
+The recorded main run, `data\track_d\d2-v2`, was made on 2027-01-01 with
+the PowerShell command below, at commit `360ea34`. It ran in one go, with
+6 workers, in 2.31 hours, and every data check passed. Steps 4 and 5 were
+then run on it, into the run folder and `data\track_d\d2-v2-figures`.
 
 ```bash
 export PYTHONPATH=src

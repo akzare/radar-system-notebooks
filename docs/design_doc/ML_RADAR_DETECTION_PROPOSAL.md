@@ -3,8 +3,11 @@
 **Status:** revision 3 with Amendment 1, 2026-12-30. Simulator-only. This is
 the active plan: Track D, stages D1 and D2, then a decision gate. D1 is
 implemented and verified (PR 1, 2026-12-31). D2's settings are frozen in
-§5.10 (2026-12-31), and its code and tests are written (PR 2); nothing of D2
-has run yet. No model is trained under this plan.
+§5.10 (2026-12-31), and its code and tests are written (PR 2). **D2's main
+run was made on 2027-01-01, and the gate failed** (§6, Result): no useful
+room for ML in the tested conditions
+([`TRACK_D_FINDING.md`](../TRACK_D_FINDING.md)). D3 does not start. No
+model is trained under this plan.
 
 **Inputs**, in order of precedence:
 
@@ -27,7 +30,7 @@ has run yet. No model is trained under this plan.
 
 | Track | Question | Status |
 |---|---|---|
-| D | Does a learned DOA estimator have real room to improve on the strongest classical method when the array has errors? | Active (§1–§7) |
+| D | Does a learned DOA estimator have real room to improve on the strongest classical method when the array has errors? | Gate failed 2027-01-01: no useful room for ML in the tested conditions; D3 not started (§6) |
 | A, B | Can ML choose the clutter-processing and CFAR profile sooner than conventional search? | Deferred, unchanged: [`DEFERRED_TRACKS.md`](DEFERRED_TRACKS.md) §4–§10 |
 | C | Can a learned detector replace CFAR? | Deferred, unchanged: [`DEFERRED_TRACKS.md`](DEFERRED_TRACKS.md) §12 |
 
@@ -566,10 +569,13 @@ number of sources (§10).
 6. The D2 section of [`ML_RADAR_COMMANDS.md`](ML_RADAR_COMMANDS.md), with
    the time estimated from `--quick`, and the D2 part of
    [`ML_RADAR_ALGORITHM_AND_MODEL.md`](ML_RADAR_ALGORITHM_AND_MODEL.md).
-7. You run the full diagnostic and the analysis tool.
+7. You run the full diagnostic and the analysis tool. **Done 2027-01-01:**
+   `data\track_d\d2-v2` at commit `360ea34`, 2.31 hours with 6 workers,
+   every data check passed.
 8. On your request, Claude checks the run's data checks, analyzes the
    output and records the result against the gate (§6): in PR 2 if it is
-   still open, otherwise in a small follow-up PR.
+   still open, otherwise in a small follow-up PR. **Done 2027-01-01, in
+   PR 2:** the gate fails (§6, Result).
 
 ### 5.2 First commit: freeze the settings
 
@@ -918,6 +924,32 @@ How the gate is read:
 | Fails | Recommend stopping, and draft the finding "calibration plus maximum likelihood is enough" |
 | Passes | Name the cells with room. Then, first, test classical joint estimation of the angles and the array errors, in its own PR, with its criterion fixed before its run (§8 item 15). Only then propose a D3 plan. D3 does not start without your approval |
 
+### Result (2027-01-01): the gate fails
+
+Read on the full main run `data\track_d\d2-v2` (benchmark `d2-v2`, commit
+`360ea34`), whose ten data checks all pass:
+
+| Gate cell | Method 5b: RMSE / bound [95 %] | Outlier rate 5b − oracle [95 %] | Room |
+|---|---|---|---|
+| `s2_all_x1.0_one_snr+00` | 1.02 [0.97, 1.08] | 0.000 [0.000, 0.000] | no |
+| `s2_all_x1.0_one_snr+10` | 1.04 [0.99, 1.10] | 0.000 [0.000, 0.000] | no |
+| `s2_all_x1.0_one_snr+20` | 1.13 [1.07, 1.20] | 0.000 [0.000, 0.000] | no |
+| `s2_all_x1.0_two12.8_snr+00` | 0.98 [0.94, 1.03] | 0.000 [0.000, 0.000] | no |
+| `s2_all_x1.0_two12.8_snr+10` | 1.04 [1.00, 1.09] | 0.000 [0.000, 0.000] | no |
+| `s2_all_x1.0_two12.8_snr+20` | 1.26 [1.19, 1.33] | 0.000 [0.000, 0.000] | no |
+
+- **Neither rule is met in any cell.** Methods 5b and 6 had no outliers in
+  these cells.
+- **The gate was recomputed twice from the raw CSV files**, by you and by
+  an independent script. All six ratios, outlier rates and decisions match
+  ([`VALIDATION.md`](../VALIDATION.md) §5c).
+- **The next step follows the table above.** The finding "calibration plus
+  maximum likelihood is enough" is written as
+  [`TRACK_D_FINDING.md`](../TRACK_D_FINDING.md): no useful room for ML in
+  the tested conditions, with its limits.
+- **Stopping.** Classical joint estimation (§8 item 15) is not needed,
+  and D3 does not start.
+
 ## 7. D3, for context only (not implemented)
 
 One small MLP that estimates the array-error parameters from the same
@@ -961,7 +993,7 @@ decides it.
 | 12 | D2 needs multi-source estimates from the Bartlett and MUSIC spectra, which the brief's D1 list lacks | D1 adds them (§4.2) | Decided 2026-12-30 |
 | 13 | Nuisance parameters of the calibration-limited bound | Each calibration capture and the trial have their own unknown source powers and noise power | Decided 2026-12-31 |
 | 14 | The prior inside the calibration-limited bound at scales other than 1. The gate uses scale 1 only, where the two readings agree | The prior of the scale under test. At scale 0 the errors are known to be zero, so the bound equals `stochastic_crb` for the true array | Decided 2026-12-31 (§5.10) |
-| 15 | The step after a passed gate: classical joint estimation of angles and array errors (Amendment 1 C) | Its method, and the criterion that decides whether a D3 plan follows, are fixed in its own plan before its run | Only if the gate passes |
+| 15 | The step after a passed gate: classical joint estimation of angles and array errors (Amendment 1 C) | Its method, and the criterion that decides whether a D3 plan follows, are fixed in its own plan before its run | Not needed: the gate failed on 2027-01-01 (§6, Result) |
 
 ## 9. What the repository has today
 

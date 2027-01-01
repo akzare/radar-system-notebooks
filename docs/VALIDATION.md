@@ -150,10 +150,24 @@ A likely mechanism, not proven: last-bit differences inside the compiled MINPACK
 
 The recorded `d2-v2` quick run (`data\track_d\d2-v2-quick`, made with the committed code, 34 s with 7 workers) passed every data check, including "Fits repeatable" in its 3 fit tasks, with exit code 0. Earlier quick runs with 1, 3 and 7 workers gave byte-identical cell files. Their manifest and report differ only where the final commit changed them: the solver and trials per fit task in the manifest, and an escaped pipe in the report. The recorded run estimates the main run at 12.0 CPU-hours (cells 9.1, fits 2.8), about 1.7 hours with 7 workers. The time depends on the laptop's load: the earlier 7-worker run estimated 19.0 CPU-hours (2.7 hours), and the runs with 1 and 3 workers 9.7 and 8.8 CPU-hours.
 
+## 5c · The D2 main run and the gate (Track D, D2, 2027-01-01)
+
+You made the main run `data\track_d\d2-v2` in PowerShell at commit `360ea34`: 348 cells of 1,000 trials, seed 20261231, 6 workers, one invocation of 2.31 hours (Python 3.12.9, NumPy 2.4.4, SciPy 1.17.1). Its source digest equals that of the checked-out code.
+
+| Check | Result |
+|---|---|
+| The ten data checks, in the diagnostic's `report.md` and recomputed by the analysis | all pass |
+| The gate, recomputed from the raw CSV files by you | all six ratios, outlier rates and decisions match |
+| The gate, recomputed by a scratch script that does not import `radar_sim`: its own CSV reading, sorted matching, outlier rule, pooled ratio √(Σe²/ΣB) and bootstrap (another generator) | point values equal to 1e-12; intervals within 0.005 |
+| The quick run `d2-v2-quick` (commit `04db44f`, 7 workers, fit tasks of 10 trials) against the main run | its 16 cell files equal the first 10 rows of the same cells, byte for byte |
+| The analysis written into the run folder against one written to a scratch folder | identical `analysis.md` and `analysis.json` |
+
+The gate fails: method 5b's RMSE is 0.98 to 1.26 times the calibration-limited bound in the six gate cells (the highest upper limit is 1.33), and neither 5b nor the oracle has an outlier there. The result and its limits are in [`docs/TRACK_D_FINDING.md`](TRACK_D_FINDING.md).
+
 ## 6 · What is not validated
 
 * Absolute agreement with any hardware, measured data, or commercial simulator; no measured radar data is used anywhere.
-* The machine-learning conclusions beyond the synthetic generator.
+* The machine-learning conclusions beyond the synthetic generator. This includes the Track D finding, which holds only in the simulated conditions listed in [`docs/TRACK_D_FINDING.md`](TRACK_D_FINDING.md) §2.
 * Antenna patterns, array errors beyond the D1 model (gain, phase, axial position, reciprocal neighbor coupling), crosstalk, platform motion beyond Ward's idealized model, or real clutter statistics. See `docs/MODEL_AND_LIMITS.md`.
 
 ## 7 · Code audit

@@ -1,6 +1,6 @@
 # DOA estimation with array errors: algorithm and model
 
-**Status, 2026-12-31.** This document explains the models and algorithms of
+**Status, 2027-01-01.** This document explains the models and algorithms of
 Track D of the [ML plan](ML_RADAR_DETECTION_PROPOSAL.md).
 
 - Sections 3 and 4 describe the array code that existed before Track D, in
@@ -8,8 +8,9 @@ Track D of the [ML plan](ML_RADAR_DETECTION_PROPOSAL.md).
 - Sections 5 to 8 describe stage D1 (array model, calibration, bounds,
   maximum likelihood), verified on 2026-12-31.
 - Sections 9 and 10 describe stage D2 (the diagnostic, its metrics and the
-  gate), benchmark `d2-v2`. Its tests and its quick run have passed; the
-  main run has not been made yet.
+  gate), benchmark `d2-v2`. Its main run was made on 2027-01-01, and the
+  gate failed: no useful room for ML in the tested conditions
+  ([`TRACK_D_FINDING.md`](../TRACK_D_FINDING.md)). D3 does not start.
 - Each phase updates this document with what it implemented (plan §2.2
   item 12).
 
@@ -233,7 +234,7 @@ over the K angles. P_A projects onto the span of the K steering vectors.
   spectrum (Bartlett, MUSIC) on the same kind of grid, each refined
   locally. MUSIC with an array model normalizes the null spectrum by ‖a‖².
 
-## 9. The D2 diagnostic (implemented, D2: `doa_diagnostic`; quick runs only)
+## 9. The D2 diagnostic (implemented, D2: `doa_diagnostic`; main run 2027-01-01)
 
 The diagnostic measures the eight methods of §1 in many conditions, with
 the frozen settings of plan §5.10 (benchmark version `d2-v2`). Changing any
@@ -529,9 +530,9 @@ in `analysis.md`.
 |---|---|---|
 | PR 0 | The plan, Amendment 1, the commands file and this document | Merged |
 | PR 1, stage D1 | §5 to §8 | Verified 2026-12-31 (54 D1 tests, 71 planted bugs caught); merged (#3) |
-| PR 2, stage D2 | §9 and §10 | Benchmark `d2-v2` on `track-d-d2-diagnostic`: tests, planted bugs and the quick run passed 2026-12-31. Audit 2027-01-01 ([`TRACK_D_D2_AUDIT.md`](../TRACK_D_D2_AUDIT.md)): four findings, none high; C3 and C4 fixed the same day, C1 and C2 left for the PR with audit B2 to B6. The main run is next, with `d2-v2` |
-| Gate | Plan §6 | — |
-| D3 | A learned estimator | Only after a passed gate and your approval |
+| PR 2, stage D2 | §9 and §10 | Benchmark `d2-v2` on `track-d-d2-diagnostic`: tests, planted bugs and the quick run passed 2026-12-31. Audit 2027-01-01 ([`TRACK_D_D2_AUDIT.md`](../TRACK_D_D2_AUDIT.md)): four findings, none high; C3 and C4 fixed the same day, C1 and C2 left for the PR with audit B2 to B6. Main run 2027-01-01 (2.31 h with 6 workers), every data check passed |
+| Gate | Plan §6 | Failed 2027-01-01: method 5b within 1.26 times the calibration-limited bound, no outliers ([`TRACK_D_FINDING.md`](../TRACK_D_FINDING.md)) |
+| D3 | A learned estimator | Not started: the gate failed |
 
 ## 12. Results so far
 
@@ -558,6 +559,21 @@ in `analysis.md`.
   `3cb9b03`: two hard kills, one damaged task file, and resumes with other
   worker counts. All result files were byte-identical except
   `performance.json`.
+- **D2, main run of 2027-01-01** (`data\track_d\d2-v2`, commit `360ea34`,
+  2.31 hours with 6 workers). Every data check passed.
+  - **The gate fails.** In the six gate cells, method 5b's RMSE is 0.98
+    to 1.26 times the calibration-limited bound, and neither 5b nor the
+    oracle has an outlier. The gate was recomputed independently from the
+    raw CSV files, with the same result ([`VALIDATION.md`](../VALIDATION.md)
+    §5c).
+  - **The finding**, no useful room for ML in the tested conditions, is in
+    [`TRACK_D_FINDING.md`](../TRACK_D_FINDING.md). It gives its limits and
+    three practical results:
+    - maximum likelihood resolves close sources 8 to 12 dB below MUSIC's
+      threshold (6.4° apart);
+    - the regularized calibration fit avoids the plain fit's near-singular
+      cases;
+    - errors grow 1.5 to 3 times outside the calibrated ±40°.
 - **Your probes** (plan §5.8) are for sanity only. Nothing is tuned toward
   them.
 

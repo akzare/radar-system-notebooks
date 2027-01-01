@@ -2,7 +2,11 @@
 
 ## Unreleased
 
-**Track D, stage D2 (classical diagnostic): code, tests and the quick run; no main run yet**, following plan section 5:
+**Track D, stage D2 (classical diagnostic): code, tests, quick run, main run and the gate (fails)**, following plan section 5:
+- **Main run and gate (2027-01-01).** `data\track_d\d2-v2` was run at commit `360ea34` in 2.31 hours with 6 workers, and every data check passed.
+  - **The gate of plan section 6 fails.** Method 5b's RMSE is 0.98 to 1.26 times the calibration-limited bound in the six gate cells, and neither 5b nor the oracle has an outlier there. The gate was recomputed independently from the raw CSV files with the same result. D3 does not start.
+  - **New document `docs/TRACK_D_FINDING.md`:** no useful room for ML in the tested conditions. It covers the finding's limits, how to read ratios below 1 and the largest ratio (1.44, a cell without array errors), and three practical results: ML against MUSIC for close sources, the regularized against the plain calibration fit, and the larger error outside the calibrated ±40°.
+  - **Docs:** the result is recorded in the plan (status, sections 5.1, 6 and 8), `VALIDATION.md` §5c, `MODEL_AND_LIMITS.md` limit 15, the algorithm document and the commands file. The README gets a short section with two of the run's figures, copied to `docs/figures/`.
 - Plan: the settings of section 5.10 frozen before any run (benchmark `d2-v1`, 348 cells of 1,000 trials; `d2-v2` since the change below); a new requirement, checkpoint and resume for long runs (sections 2.2 item 13 and 5.9); every trial records whether each calibration fit converged.
 - **Benchmark `d2-v2`** (2026-12-31, before any full run). The `d2-v1` quick run failed its data check "Common random numbers": SciPy's Levenberg-Marquardt solver (`lm`) gave plain calibration fits that depended on what the process had computed before, so cells of one condition got different fits. Changes, with every setting, limit and the gate unchanged:
   - both fits use the trust-region reflective solver (`calibration.SOLVER_METHOD = "trf"`). This also changes the plain fit's results where it is singular; there its position along the null direction is arbitrary. D1's recorded condition numbers do not depend on the solver;

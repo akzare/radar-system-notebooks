@@ -74,6 +74,16 @@ print(ar.pick_peaks(ar.music_spectrum(r, 0.5, angles, 2), angles, 2))   # two so
 
 Running the original notebooks (preserved in [`legacy/`](legacy/)) turned up a matched filter that does not compress, a Doppler phase that places every target at zero Doppler, a CFAR threshold 500 times too low, a "maximum range" of about one metre that grows with the required SNR, noise that grows as bandwidth to the tenth power, a linear-array factor that steers to the mirror angle (and a duplicated, shadowed planar definition that does), an LMS beamformer that cancels the target instead of converging, a TDoA solution that is wrong even without noise, a "STAP" that does not adapt, range-migration "strategies" whose first one changes nothing and whose keystone is not a keystone, and machine-learning results on trivially separable synthetic data. Each is reproduced, explained and fixed in the notebooks; the evidence is in [`docs/VALIDATION.md`](docs/VALIDATION.md).
 
+## Machine learning for DOA with array errors (Track D)
+
+Track D asked whether a learned direction-of-arrival estimator has room to improve on maximum likelihood with a calibrated array model, when the array has gain, phase, position and coupling errors. It found **no useful room for ML in the tested conditions**. With every error type on at scale 1, calibrated maximum likelihood stayed within 1.26 times the calibration-limited bound and had no outliers, so the gate fixed before the run failed, and no model was trained. The finding holds only for this simulator: an 8-element line array, a known source count, uncorrelated sources, 100 snapshots, and errors whose ranges the calibration knows. Details: [`docs/TRACK_D_FINDING.md`](docs/TRACK_D_FINDING.md).
+
+![Study 1: outlier rate against SNR for eight DOA methods, perfect array, 20 snapshots](docs/figures/d2_outlier_rate_k020.png)
+
+![Study 2: RMSE over the oracle's and over the calibration-limited bound against the array-error scale, two sources 12.8 degrees apart](docs/figures/d2_rmse_ratio_two12.8.png)
+
+*Top: on a perfect array, maximum likelihood resolves two sources 6.4° apart at about 10 dB lower SNR than MUSIC. Bottom: with array errors, calibrated maximum likelihood (5b, purple) stays close to the calibration-limited bound at every error scale, below the gate's dashed 1.5.*
+
 ## Scope
 
 An educational, signal-processing-level model: idealized waveforms, point targets, Gaussian noise, calibrated arrays, line-of-sight propagation. No measured data is used. The vital-sign code is a signal-processing study, not a medical device. Limits per module: [`docs/MODEL_AND_LIMITS.md`](docs/MODEL_AND_LIMITS.md).
@@ -82,9 +92,10 @@ An educational, signal-processing-level model: idealized waveforms, point target
 
 * [`docs/VALIDATION.md`](docs/VALIDATION.md): how the results are checked, and the defects found in the originals and in this package's first versions
 * [`docs/RADAR_SIM_AUDIT.md`](docs/RADAR_SIM_AUDIT.md): line-by-line audit of the package and its data generators, with the open findings
+* [`docs/TRACK_D_FINDING.md`](docs/TRACK_D_FINDING.md): the Track D result, no useful room for ML in the tested conditions, with its limits
 * [`docs/TRACK_D_D1_AUDIT.md`](docs/TRACK_D_D1_AUDIT.md) and [`docs/TRACK_D_D2_AUDIT.md`](docs/TRACK_D_D2_AUDIT.md): the audits of Track D's stages D1 and D2, the second with the quick run's data rebuilt independently
 * [`docs/MODEL_AND_LIMITS.md`](docs/MODEL_AND_LIMITS.md): assumptions and what is not modeled
-* [`docs/design_doc/ML_RADAR_DETECTION_PROPOSAL.md`](docs/design_doc/ML_RADAR_DETECTION_PROPOSAL.md): ML plan, Track D: classical DOA stages D1 and D2, then a gate that decides whether a learned DOA estimator has any room over maximum likelihood with a calibrated array model (simulator-only; D1 is done; D2's code, its quick run and its audit have passed, its main run is next). Tracks A–C, ML-assisted selection of clutter-processing and CFAR profiles and a learned detector versus CFAR, are parked in [`docs/design_doc/DEFERRED_TRACKS.md`](docs/design_doc/DEFERRED_TRACKS.md)
+* [`docs/design_doc/ML_RADAR_DETECTION_PROPOSAL.md`](docs/design_doc/ML_RADAR_DETECTION_PROPOSAL.md): ML plan, Track D: classical DOA stages D1 and D2, then a gate that decides whether a learned DOA estimator has any room over maximum likelihood with a calibrated array model (simulator-only; D1 and D2 are done, and the gate failed on 2027-01-01, so D3 does not start). Tracks A–C, ML-assisted selection of clutter-processing and CFAR profiles and a learned detector versus CFAR, are parked in [`docs/design_doc/DEFERRED_TRACKS.md`](docs/design_doc/DEFERRED_TRACKS.md)
 * [`docs/design_doc/ML_RADAR_ALGORITHM_AND_MODEL.md`](docs/design_doc/ML_RADAR_ALGORITHM_AND_MODEL.md): the models and algorithms of Track D, in plain words and equations
 * [`docs/design_doc/ML_RADAR_COMMANDS.md`](docs/design_doc/ML_RADAR_COMMANDS.md): the commands for the ML plan's runs, one section per stage
 * [`docs/MIGRATION_GUIDE.md`](docs/MIGRATION_GUIDE.md): where each original cell went
