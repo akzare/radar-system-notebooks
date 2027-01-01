@@ -5,7 +5,8 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "radar-sim"
 version = "0.3.0"
-description = "Small, tested building blocks for radar signal processing studies"
+description = "Tested radar DSP building blocks and a benchmark that asks whether machine learning can beat calibrated maximum-likelihood DOA estimation"
+keywords = ["radar", "radar signal processing", "DSP", "direction of arrival", "DOA estimation", "array signal processing", "array calibration", "MUSIC", "maximum likelihood", "beamforming", "adaptive beamforming", "CFAR", "STAP", "pulse compression", "Cramer-Rao bound", "machine learning", "benchmark"]
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.26", "scipy>=1.11"]
 
@@ -15,6 +16,9 @@ notebooks = ["ipykernel", "matplotlib", "nbclient", "nbformat", "scikit-learn"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+radar_sim = ["reference/*/manifest.json", "reference/*/cells/*.csv"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

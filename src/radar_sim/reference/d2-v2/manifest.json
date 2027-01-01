@@ -1,0 +1,46 @@
+{
+  "benchmark_version": "d2-v2",
+  "cells": {
+    "s2_all_x1.0_one_snr+00": {
+      "source_sha256": "33a46320fc50552eabc9a467ca0c7f71a841afa2856ea87ab385e14ddea8246a",
+      "trials": 1000
+    },
+    "s2_all_x1.0_one_snr+10": {
+      "source_sha256": "bfc449b122924e13c065968209d137d040a148ccae0cd4687d0b4c4f72d8fe6a",
+      "trials": 1000
+    },
+    "s2_all_x1.0_one_snr+20": {
+      "source_sha256": "6c6d5a53fb800f05498644c10eb6974eb90d2f0b92c187bd78245a117f6e6bf4",
+      "trials": 1000
+    },
+    "s2_all_x1.0_two12.8_snr+00": {
+      "source_sha256": "546481fef14d7a32e9022d01c21253e0ead4baed166b7322aeede6aa2d075974",
+      "trials": 1000
+    },
+    "s2_all_x1.0_two12.8_snr+10": {
+      "source_sha256": "9b4ca0abcc9943e6da50d0cc773458d305ad39e1d314c186dac459b92ad50399",
+      "trials": 1000
+    },
+    "s2_all_x1.0_two12.8_snr+20": {
+      "source_sha256": "7628466a40606730f918d8c1efa8fd7e0a89664d714f5052282821491b02d8af",
+      "trials": 1000
+    }
+  },
+  "columns": [
+    "trial",
+    "true_0",
+    "true_1",
+    "signal_power_ratio",
+    "noise_power_ratio",
+    "cal_snr_ratio",
+    "clb_0",
+    "clb_1",
+    "ml_reg_found",
+    "ml_reg_0",
+    "ml_reg_1"
+  ],
+  "score_version": "score-v2",
+  "source": "cells/<cell_id>.csv of the recorded run; these columns copied as text",
+  "source_commit": "360ea342ef3056321ead78c0bb653d49e0ffadbc",
+  "tool": "radar_sim.doa_score"
+}

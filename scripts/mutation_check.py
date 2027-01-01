@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TIMEOUT_S = int(os.environ.get("MUTATION_TIMEOUT", "600"))  # seconds allowed for the tests of one mutation
 S = "src/radar_sim/"
 
-# (description, module path, exact old text, new text, test-file name fragments)
+# (description, file path, exact old text, new text, test-file name fragments)
 MUTATIONS = [
     ("radar_eq: noise power quadratic in bandwidth", S + "radar_eq.py", "return K_B * temperature_k * bandwidth_hz * from_db(noise_figure_db)", "return K_B * temperature_k * bandwidth_hz**2 * from_db(noise_figure_db)", ["radar_eq"]),
     ("radar_eq: range follows the square root, not the fourth root", S + "radar_eq.py", "return float((snr_at_1m / from_db(snr_min_db)) ** 0.25)", "return float((snr_at_1m / from_db(snr_min_db)) ** 0.5)", ["radar_eq"]),
@@ -152,6 +152,19 @@ MUTATIONS = [
     ("array: music_doa_single clips its fine grid only with a model (B5)", S + "array.py", "fine = fine[(fine >= -90.0) & (fine <= 90.0)]", "fine = fine[(fine >= -90.0) & (fine <= 90.0)] if model is not None else fine", ["array"]),
     ("waveforms: peak_sidelobe_db without its check for an empty sidelobe region (B6)", S + "waveforms.py", "if not mask.any():", "if False:", ["waveforms"]),
     ("doa: spectrum refinement returns an open window edge (C1)", S + "doa.py", "if not ((low_open and j == order[0]) or (high_open and j == order[-1])):", "if True:", ["doa"]),
+    # Scoring another estimator on the recorded trials, the README's lead figure and the example estimator.
+    ("doa_score: a rebuilt trial that differs from the record is scored anyway", S + "doa_score.py", "            if differences:\n", "            if False:\n", ["doa_score"]),
+    ("doa_score: no tolerance in the same-trial check, so rounding between machines is refused", S + "doa_score.py", "SAME_TRIAL_RTOL = 1e-9\n", "SAME_TRIAL_RTOL = 0.0\n", ["doa_score"]),
+    ("doa_score: the noise draw of a trial is not checked", S + "doa_score.py", '        ("noise_power_ratio", inputs["noise_ratio"], table["noise_power_ratio"][t]),\n', "", ["doa_score"]),
+    ("doa_score: the calibration draw of a trial is not checked", S + "doa_score.py", '        ("cal_snr_ratio", dd.calibration_snr_ratio(inputs["cal"], inputs["model"]), table["cal_snr_ratio"][t]),\n', "", ["doa_score"]),
+    ("doa_score: outliers kept in the RMSE and the ratio to the bound", S + "doa_score.py", "    keep = ~flags\n", "    keep = flags | ~flags\n", ["doa_score"]),
+    ("doa_score: more angles than sources accepted", S + "doa_score.py", "if angles.ndim != 1 or angles.size > n_sources:", "if angles.ndim != 1:", ["doa_score"]),
+    ("doa_score: a reference of another benchmark is read", S + "doa_score.py", "    if version not in REFERENCE_VERSIONS:\n", "    if False:\n", ["doa_score"]),
+    ("doa_score: MethodScore accepts a bool count", S + "doa_score.py", "if isinstance(value, bool) or not isinstance(value, (int, np.integer)):", "if not isinstance(value, (int, np.integer)):", ["doa_score"]),
+    ("doa_score: outlier rate printed as a fraction, not a percentage", S + "doa_score.py", 'f"{100.0 * score.outlier_rate:.1f} %"', 'f"{score.outlier_rate:.1f} %"', ["doa_score"]),
+    ("doa_score: the extract drops the last trial", S + "doa_score.py", "        for row in rows:\n", "        for row in rows[:-1]:\n", ["doa_score"]),
+    ("doa_figures: README bound is the RMSE times the ratio, not over it", "scripts/doa_figures.py", 'out["bound"].append(reg["rmse_deg"] / reg["bound_ratio"])', 'out["bound"].append(reg["rmse_deg"] * reg["bound_ratio"])', ["doa_figures"]),
+    ("my_estimator: position slope fitted against cos instead of sin", "examples/my_estimator.py", "2.0 * np.pi * np.sin(np.radians(angles))", "2.0 * np.pi * np.cos(np.radians(angles))", ["my_estimator"]),
 ]
 
 

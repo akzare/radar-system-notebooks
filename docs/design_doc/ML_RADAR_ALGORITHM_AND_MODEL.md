@@ -539,9 +539,85 @@ and is not affected. `d2-v3` has the fix and no known limit. The analysis
 |---|---|
 | `fig1_outlier_rate_k020.png`, `fig1_outlier_rate_k200.png` | Study 1: outlier rate against SNR, one line per method; rows the center width, columns the source set; a dashed line at the 5% threshold rate |
 | `fig2_rmse_ratio_one.png`, `fig2_rmse_ratio_two12.8.png` | Study 2, all error types: RMSE over the oracle's (left) and over the calibration-limited bound (right) against the error scale, one row per SNR, log axis; dashed lines at 1 and at the gate's 1.5 |
+| `d2_readme_two12.8_snr+20.png` | The README's lead figure: two sources 12.8° apart at 20 dB, the RMSE in degrees against the error scale for methods 2 and 3 (no calibration) and 5b, and the calibration-limited bound as a dashed line (5b's RMSE over its ratio, valid because 5b keeps every trial there); one panel, large text, every line named at its end |
 
-Each method keeps its color in every figure, and every plotted value is also
-in `analysis.md`.
+Each method keeps its color in figures 1 and 2. The lead figure shows three
+methods only and uses the palette's first three colors. Every plotted value
+is also in `analysis.md`.
+
+### 10.7 Scoring another estimator (`doa_score`)
+
+The finding invites a further question: can any estimator, learned or
+classical, do better on the same trials? `doa_score.score_estimator` answers
+it for one estimator at a time, with the benchmark's own trials, metrics and
+reference.
+
+**Contract.** The estimator is called once per trial as
+`estimator(covariance, calibration, n_sources)`: the trial's 8 × 8 sample
+covariance R̂ (100 snapshots), its `CalibrationData` (the three captures of
+§6) and the source count k. The nominal array (8 elements, half a wavelength
+apart) is public. The estimator returns at most k angles in degrees within
+±90°; fewer means a lost source. More than k angles, NaN or an angle beyond
+±90° stop the scoring with an error. It never receives the true array, the
+true angles or the bounds.
+
+**Same trials.** The scorer rebuilds trial t of a cell with
+`doa_diagnostic.trial_inputs(cell, t, 20261231)`, as the benchmark did.
+Before the estimator sees it, the rebuild must reproduce recorded numbers of
+the trial to a relative 1e-9 (`SAME_TRIAL_RTOL`), one check for each of the
+trial's five random draws:
+
+| Draw | Recorded number |
+|---|---|
+| Angles | the true angles |
+| Signals | the realized source power over its setting (`signal_power_ratio`) |
+| Noise | the realized noise power over its setting (`noise_power_ratio`) |
+| Array errors | the calibration-limited bound of each source |
+| Calibration | the realized calibration SNR over its setting (`cal_snr_ratio`) |
+
+Together they fix R̂ up to rounding. A mismatch, from another simulator
+version or a damaged reference, stops the scoring and names the numbers that
+differ, because scores on other trials would not be comparable. Results
+agree between machines up to rounding. R̂ itself is not compared: the
+benchmark's digest of it (§9.4) shows that every method of one run received
+the same matrix, but it changes with the last bit, and the last bits differ
+between machines. The first version, `score-v1`, compared that digest and
+failed on another machine (`docs/VALIDATION.md` §5d). The check costs about
+10 ms per trial, nearly all of it for the bound.
+
+**Same metrics.** Errors, outliers, the RMSE and the ratio to the
+calibration-limited bound come from `doa_metrics` exactly as in §10.1, with
+the recorded bounds. Method 5b's score on the same trials comes from its
+recorded estimates; over all 1,000 trials it equals the recorded analysis
+to 1e-12 (bit for bit on the machine of the run).
+
+**Reference.** The package holds an extract of the recorded main run for the
+six gate cells (`src/radar_sim/reference/d2-v2/`, about 0.9 MB): per trial
+the true angles, the three realized power ratios, the calibration-limited
+bound of each source and method 5b's estimates, copied as text by
+`extract_reference`. A run folder of the benchmark (`run_dir`) gives any of
+the 348 cells. Benchmarks `d2-v2` and `d2-v3` are both accepted: they share
+the trials, the bounds and method 5b, since C1 changed spectrum methods
+only. The scorer's version is `score-v2`.
+
+**Fair use.** The scored trials are public, so a score on them means little
+if the estimator was tuned on them. Train and tune with other seeds
+(`trial_inputs` takes any seed), then score once.
+
+**The example** (`examples/my_estimator.py`) fits each element's gain, phase
+and position error relative to element 0 in closed form. The principal
+eigenvector v_c of capture c is the steering vector at θ_c up to a complex
+factor, so q_ck = (v_ck / a0_k(θ_c)) / (v_c0 / a0_0(θ_c)) = (g_k / g_0)
+exp(j2π(δ_k − δ_0) sin θ_c). The mean of ln|q_ck| over the captures gives
+the log-gain, and a least-squares line through the phases of q_ck against
+2π sin θ_c gives the phase (intercept) and the position (slope). Errors
+relative to element 0 multiply each steering vector by one factor per angle,
+which changes no estimate. The fit ignores coupling and uses no prior, so
+MUSIC with it lies between MUSIC without calibration and method 5b: for two
+sources at 20 dB, an RMSE of 0.71° against 0.090° for 5b (ratios to the
+bound 10.2 and 1.26). With exact calibration data of an array without
+coupling it recovers the errors to 1e-9 and the directions to 0.01°
+(`tests/test_my_estimator.py`).
 
 ## 11. Roadmap and status
 
@@ -552,6 +628,7 @@ in `analysis.md`.
 | PR 2, stage D2 | §9 and §10 | Benchmark `d2-v2` on `track-d-d2-diagnostic`: tests, planted bugs and the quick run passed 2026-12-31. Audit 2027-01-01 ([`TRACK_D_D2_AUDIT.md`](../TRACK_D_D2_AUDIT.md)): four findings, none high; C3 and C4 fixed the same day, C1 and C2 left for the PR with audit B2 to B6. Main run 2027-01-01 (2.31 h with 6 workers), every data check passed |
 | Audit fixes | B2 to B6 ([`RADAR_SIM_AUDIT.md`](../RADAR_SIM_AUDIT.md)) and C1 | 2027-01-01, after the main run: a test and a planted bug each (117 in total). Benchmark `d2-v3` (C1), not run |
 | Gate | Plan §6 | Failed 2027-01-01: method 5b within 1.26 times the calibration-limited bound, no outliers ([`TRACK_D_FINDING.md`](../TRACK_D_FINDING.md)) |
+| README rework | The lead figure, `doa_score` (§10.7) and the example estimator | 2027-01-01, after the finding: tests and a planted bug each; no benchmark run. The same day the same-trial check moved from a digest to recorded numbers with a tolerance (`score-v2`), after it failed on another machine (129 planted bugs in total) |
 | D3 | A learned estimator | Not started: the gate failed |
 
 ## 12. Results so far
@@ -617,6 +694,10 @@ in `analysis.md`.
 | [`src/radar_sim/doa_analysis.py`](../../src/radar_sim/doa_analysis.py) | The analysis and the gate (`python -m radar_sim.doa_analysis`) | D2 |
 | [`scripts/doa_figures.py`](../../scripts/doa_figures.py) | The two figures of plan §5.7, from `analysis.json` | D2 |
 | `tests/test_checkpoint.py`, `test_doa_metrics.py`, `test_doa_diagnostic.py`, `test_doa_analysis.py`, `test_doa_figures.py` | Their tests, including stop, kill and resume | D2 |
+| [`src/radar_sim/doa_score.py`](../../src/radar_sim/doa_score.py) | Scoring another estimator on the recorded trials (§10.7) | README rework |
+| [`src/radar_sim/reference/d2-v2/`](../../src/radar_sim/reference/d2-v2/) | The recorded reference of the six gate cells, package data | README rework |
+| [`examples/my_estimator.py`](../../examples/my_estimator.py) | The example estimator (§10.7) | README rework |
+| `tests/test_doa_score.py`, `test_my_estimator.py` | Their tests | README rework |
 | [`ML_RADAR_DETECTION_PROPOSAL.md`](ML_RADAR_DETECTION_PROPOSAL.md) | The plan: phases, tests, gate | Active |
 | [`ML_RADAR_COMMANDS.md`](ML_RADAR_COMMANDS.md) | The commands the author runs | D1 and D2 |
 | [`TRACK_D_REVIEW_BRIEF.md`](TRACK_D_REVIEW_BRIEF.md) | The review brief, verbatim | Recorded |
