@@ -15,6 +15,8 @@ How a tool uses this module:
    ``resume`` its fingerprint must equal the new one, so tasks of different settings are never mixed.
 2. ``run_tasks(...)`` loads the finished tasks, runs only the missing ones (in this process or in worker
    processes with one BLAS thread each), saves each one at once and prints one progress line per task.
+   A run in several steps calls it once per step (``other_keys``); a task of a later step can read the
+   result of an earlier one with ``Checkpoint.read``.
 3. ``publish(output_dir, write, verify)`` writes the outputs into ``<output>.partial``, checks them and only
    then renames that folder to the output folder.
 4. ``Checkpoint.remove()`` deletes the checkpoint, after ``publish`` has succeeded.
@@ -313,6 +315,37 @@ class Checkpoint:
                 log(f"damaged task file {path.name}: {problem}; renamed to {target.name}, the task runs again")
         return finished
 
+    def read(self, key: str, validate: Optional[Callable[[str, object], Optional[str]]] = None):
+        """The value of one finished task, for a later task that needs it (for example in a worker process).
+
+        Unlike ``load`` it renames nothing: a missing or unusable file raises ValueError, because the task
+        that wanted it cannot go on without it.
+
+        Parameters
+        ----------
+        key : str
+            The task key.
+        validate : callable, optional
+            (key, value) -> None when the value is a complete result of that task, else a short reason.
+        """
+        # The task's file; the key must be safe as a file name.
+        path = self._path(key)
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, ValueError) as error:
+            # A missing, unreadable or cut-off file cannot give the value.
+            raise ValueError(f"task {key} cannot be read from {path} ({error.__class__.__name__})") from error
+        # The same tests as in load: a task record of this key and of this run's fingerprint.
+        if not isinstance(record, dict) or set(record) != {"key", "fingerprint", "value"} or record["key"] != key:
+            raise ValueError(f"{path} is not the task record of {key}")
+        if record["fingerprint"] != self.digest:
+            raise ValueError(f"{path} belongs to other settings")
+        # The caller's own test of a complete result, if it gave one.
+        problem = None if validate is None else validate(key, record["value"])
+        if problem is not None:
+            raise ValueError(f"task {key} is incomplete: {problem}")
+        return record["value"]
+
     def remove(self) -> None:
         """Delete the checkpoint folder; call it only after ``publish`` has succeeded."""
         shutil.rmtree(self.folder)
@@ -366,6 +399,7 @@ def run_tasks(
     summarize: Optional[Callable[[str, object], str]] = None,
     validate: Optional[Callable[[str, object], Optional[str]]] = None,
     clock: Callable[[], float] = time.perf_counter,
+    other_keys: Sequence[str] = (),
 ) -> dict:
     """Run every task that the checkpoint does not hold yet, saving each one at once; return all values by key.
 
@@ -373,6 +407,10 @@ def run_tasks(
     the number of workers. With workers = 1 the tasks run in this process (simplest to debug, and what
     tests use). With more, they run in worker processes started with 'spawn', each with one BLAS thread;
     the worker function must then be a module-level function.
+
+    A run can have several steps, one call each, sharing one checkpoint (for example tasks whose results
+    later tasks read with ``Checkpoint.read``). Each call names the other steps' keys in other_keys: their
+    files may already be in the checkpoint, and they are neither run nor returned by this call.
 
     Parameters
     ----------
@@ -394,17 +432,25 @@ def run_tasks(
         (key, value) -> None for a complete result, else a reason (used on load and on every new result).
     clock : callable
         Seconds as a float; replaceable in tests.
+    other_keys : sequence of str
+        The keys of the run's other steps (see above).
     """
     keys = tuple(keys)
     if len(set(keys)) != len(keys):
         raise ValueError("task keys must be distinct")
     if isinstance(workers, bool) or not isinstance(workers, int) or workers < 1:
         raise ValueError("workers must be a positive integer")
-    # Tasks finished by an earlier, stopped run with the same fingerprint.
-    finished = checkpoint.load(validate=validate, log=progress)
-    unknown = sorted(set(finished) - set(keys))
+    # This step's keys and the other steps' keys, which must not overlap.
+    own, other = set(keys), set(other_keys)
+    if own & other:
+        raise ValueError("a task cannot belong to this step and to another step")
+    # Tasks finished by an earlier, stopped run with the same fingerprint (validate must accept every step's tasks).
+    loaded = checkpoint.load(validate=validate, log=progress)
+    unknown = sorted(set(loaded) - own - other)
     if unknown:
         raise ValueError(f"{checkpoint.folder} holds tasks that are not part of this run: {unknown[:3]}")
+    # This step's finished tasks only; the other steps' files stay untouched.
+    finished = {key: value for key, value in loaded.items() if key in own}
     pending = [key for key in keys if key not in finished]
     if finished and progress is not None:
         progress(f"resuming: {len(finished)} of {len(keys)} tasks were finished earlier, {len(pending)} to go")

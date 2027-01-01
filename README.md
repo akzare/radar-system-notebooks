@@ -32,7 +32,7 @@ git clone https://github.com/akzare/radar-system-notebooks.git
 cd radar-system-notebooks
 python -m pip install -e ".[dev,notebooks]"
 python -m pytest -q                    # unit tests and notebook execution
-python scripts/mutation_check.py       # plants 100 bugs and checks the tests notice
+python scripts/mutation_check.py       # plants 110 bugs and checks the tests notice
 python examples/overview_figure.py     # regenerate the figure above
 ```
 
@@ -57,7 +57,7 @@ print(ar.pick_peaks(ar.music_spectrum(r, 0.5, angles, 2), angles, 2))   # two so
 | `array_model` | array with gain, phase, position and reciprocal coupling errors; error draws and their scale-1 prior (Track D) |
 | `doa` | multi-source spectrum peaks and deterministic maximum-likelihood DOA, with correct grid ends (Track D) |
 | `calibration` | calibration from three known sources: plain and regularized fits, conditioning report, calibration-limited bound (Track D) |
-| `doa_diagnostic` | the stage D2 diagnostic, `python -m radar_sim.doa_diagnostic`: eight DOA methods and both bounds in 348 frozen cells, data checks, resumable runs (Track D) |
+| `doa_diagnostic` | the stage D2 diagnostic, `python -m radar_sim.doa_diagnostic`: eight DOA methods and both bounds in 348 frozen cells, the calibration fits once per condition, data checks, resumable runs (Track D) |
 | `doa_metrics` | matching, outliers, Wilson intervals, pooled RMSE and bound ratios, the paired bootstrap, threshold SNR (Track D) |
 | `doa_analysis` | the D2 analysis and its gate, `python -m radar_sim.doa_analysis`; figures with `scripts/doa_figures.py` (Track D) |
 | `checkpoint` | checkpoint and resume for long runs: a fingerprint, atomic task files, damaged files measured again, worker processes with one BLAS thread, checked publishing |
@@ -83,7 +83,7 @@ An educational, signal-processing-level model: idealized waveforms, point target
 * [`docs/VALIDATION.md`](docs/VALIDATION.md): how the results are checked, and the defects found in the originals and in this package's first versions
 * [`docs/RADAR_SIM_AUDIT.md`](docs/RADAR_SIM_AUDIT.md): line-by-line audit of the package and its data generators, with the open findings
 * [`docs/MODEL_AND_LIMITS.md`](docs/MODEL_AND_LIMITS.md): assumptions and what is not modeled
-* [`docs/design_doc/ML_RADAR_DETECTION_PROPOSAL.md`](docs/design_doc/ML_RADAR_DETECTION_PROPOSAL.md): ML plan, Track D: classical DOA stages D1 and D2, then a gate that decides whether a learned DOA estimator has any room over maximum likelihood with a calibrated array model (simulator-only; D1 is done, D2's code is written and not yet run). Tracks A–C, ML-assisted selection of clutter-processing and CFAR profiles and a learned detector versus CFAR, are parked in [`docs/design_doc/DEFERRED_TRACKS.md`](docs/design_doc/DEFERRED_TRACKS.md)
+* [`docs/design_doc/ML_RADAR_DETECTION_PROPOSAL.md`](docs/design_doc/ML_RADAR_DETECTION_PROPOSAL.md): ML plan, Track D: classical DOA stages D1 and D2, then a gate that decides whether a learned DOA estimator has any room over maximum likelihood with a calibrated array model (simulator-only; D1 is done; D2's code and its quick run have passed, its main run is next). Tracks A–C, ML-assisted selection of clutter-processing and CFAR profiles and a learned detector versus CFAR, are parked in [`docs/design_doc/DEFERRED_TRACKS.md`](docs/design_doc/DEFERRED_TRACKS.md)
 * [`docs/design_doc/ML_RADAR_ALGORITHM_AND_MODEL.md`](docs/design_doc/ML_RADAR_ALGORITHM_AND_MODEL.md): the models and algorithms of Track D, in plain words and equations
 * [`docs/design_doc/ML_RADAR_COMMANDS.md`](docs/design_doc/ML_RADAR_COMMANDS.md): the commands for the ML plan's runs, one section per stage
 * [`docs/MIGRATION_GUIDE.md`](docs/MIGRATION_GUIDE.md): where each original cell went

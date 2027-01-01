@@ -1,15 +1,23 @@
 """Stage D2 measurement tool: the classical DOA diagnostic of Track D (plan sections 5 and 5.10).
 
-Run it as ``python -m radar_sim.doa_diagnostic --output data/track_d/d2-v1``. It measures every cell of
+Run it as ``python -m radar_sim.doa_diagnostic --output data/track_d/d2-v2``. It measures every cell of
 Study 1 (threshold, perfect array) and Study 2 (array errors) with the eight methods of plan section 5.4,
 and writes the per-trial results, a manifest and a report that opens with the data checks into a new run
 folder. It computes no intervals and no gate: ``python -m radar_sim.doa_analysis`` does that from the run
 folder.
 
-One cell is one task. Each finished cell is kept at once in ``<output>.checkpoint/``
-(``radar_sim.checkpoint``); a stopped run continues with the same command plus ``--resume``. The random
-streams depend only on the study, the trial number and the stream's name (plan section 5.10), so the
-results depend neither on the order of the cells nor on the number of workers, and a resumed run is
+The run has two steps, and every finished task of both is kept at once in ``<output>.checkpoint/``
+(``radar_sim.checkpoint``); a stopped run continues with the same command plus ``--resume``:
+
+1. Fit tasks: the two calibration fits of every trial, once per calibration condition (study, error set,
+   scale), in blocks of FIT_BLOCK trials. All cells of a condition share the trial's captures (common
+   random numbers), so they share its fits too: computing them once keeps them identical in every cell
+   and saves most of the run time. Each fit task fits its first trial again at the end and records
+   whether the second fit is bit-identical to the first (the data check "Fits repeatable").
+2. Cell tasks: one task per cell. Each reads its condition's fits from the checkpoint.
+
+The random streams depend only on the study, the trial number and the stream's name (plan section 5.10),
+so the results depend neither on the order of the tasks nor on the number of workers, and a resumed run is
 byte-identical to an uninterrupted one, except for ``performance.json`` (run times and memory).
 
 Units: angles in degrees, powers linear (noise power 1 per element), bounds in deg^2, times in seconds.
@@ -59,8 +67,10 @@ from . import doa_metrics as dm  # noqa: E402
 from .checkpoint import Checkpoint, FingerprintMismatch, checkpoint_dir, format_duration, publish, run_tasks  # noqa: E402
 
 # ---------------------------------------------------------------- frozen settings (plan section 5.10)
-# Benchmark version, recorded in every output; changing any setting below needs a new one.
-BENCHMARK_VERSION = "d2-v1"
+# Benchmark version, recorded in every output; changing any setting below needs a new one. d2-v2
+# (2026-12-31): fits once per condition with the 'trf' solver and the "Fits repeatable" check; d2-v1 fitted
+# in every cell with 'lm', whose plain fit depended on the process's earlier work (see CHANGELOG.md).
+BENCHMARK_VERSION = "d2-v2"
 # The tool's module name, as in its command line.
 TOOL = "radar_sim.doa_diagnostic"
 # The array: 8 elements at half-wavelength spacing.
@@ -72,6 +82,9 @@ NOISE_POWER = 1.0
 ROOT_SEED = 20261231
 TRIALS = 1000
 QUICK_TRIALS = 10
+# Trials per fit task (a block of about a minute at worst), and the prefix of fit-task keys.
+FIT_BLOCK = 50
+FIT_PREFIX = "fits_"
 # Every trial draws signals and noise at the largest size; a cell uses the first rows and columns.
 MAX_SOURCES = 2
 MAX_SNAPSHOTS = 200
@@ -151,6 +164,7 @@ BASE_COLUMNS = (
     "reg_nfev",
     "reg_condition",
     "reg_error",
+    "fits_repeatable",
     "crb_0",
     "crb_1",
     "clb_0",
@@ -163,8 +177,9 @@ METHOD_COLUMNS = tuple(f"{m}_{part}" for m in METHODS for part in ("found", "0",
 COLUMNS = BASE_COLUMNS + METHOD_COLUMNS
 # The calibration-fit columns, equal in every cell of a condition (common random numbers).
 FIT_COLUMNS = tuple(c for c in BASE_COLUMNS if c.startswith(("plain_", "reg_")))
-# Parts of a trial that are timed; their times go to performance.json only.
-TIMED_PARTS = METHODS + ("fit_plain", "fit_regularized", "bounds", "trial")
+# Parts of a cell's trial that are timed, and of a fit task's trial; their times go to performance.json only.
+TIMED_PARTS = METHODS + ("bounds", "trial")
+FIT_TIMED_PARTS = ("fit_plain", "fit_regularized")
 
 
 # ---------------------------------------------------------------- cells
@@ -312,6 +327,89 @@ def select_cells(cells, patterns) -> tuple:
         if any(fnmatch.fnmatchcase(cell.cell_id, pattern) for pattern in patterns):
             chosen.append(cell)
     return tuple(chosen)
+
+
+# ---------------------------------------------------------------- fit tasks (the run's first step)
+def condition_cells(cells) -> dict:
+    """The first cell of every calibration condition among the cells, by condition, in first-seen order.
+
+    Every cell of a condition gives the same arrays and captures (common random numbers), so its first
+    cell stands for the condition in the fit tasks.
+
+    Parameters
+    ----------
+    cells : sequence of Cell
+        The cells.
+    """
+    out = {}
+    for cell in cells:
+        # setdefault keeps the first cell of each condition.
+        out.setdefault(cell.condition, cell)
+    return out
+
+
+# The cell that stands for each condition of the catalog in its fit tasks.
+CONDITION_CELLS = condition_cells(catalog())
+# A fit-task key: condition, first trial, last trial (for example 'fits_s2_all_x1.0_t0050-0099').
+FIT_KEY_PATTERN = re.compile(r"fits_(s[12]_[a-z]+_x[0-9]+\.[0-9])_t([0-9]+)-([0-9]+)")
+
+
+def fit_key(condition: str, first: int, last: int) -> str:
+    """The key of the fit task of trials first to last (both included) of one condition.
+
+    Parameters
+    ----------
+    condition : str
+        The condition (Cell.condition).
+    first, last : int
+        First and last trial of the block.
+    """
+    return f"{FIT_PREFIX}{condition}_t{first:04d}-{last:04d}"
+
+
+def parse_fit_key(key: str) -> tuple:
+    """(condition, first trial, last trial) of a fit-task key; ValueError for any other text.
+
+    Parameters
+    ----------
+    key : str
+        A task key.
+    """
+    # The whole key must match, and its condition must be one of the catalog's.
+    match = FIT_KEY_PATTERN.fullmatch(key)
+    if match is None or match.group(1) not in CONDITION_CELLS:
+        raise ValueError(f"not a fit-task key: {key!r}")
+    return match.group(1), int(match.group(2)), int(match.group(3))
+
+
+def fit_blocks(trials: int) -> tuple:
+    """(first, last) trial of every fit task of a run: blocks of FIT_BLOCK trials, the last one possibly shorter.
+
+    Parameters
+    ----------
+    trials : int
+        Trials per cell of the run.
+    """
+    # Consecutive blocks from trial 0; the last block ends at the run's last trial.
+    return tuple((first, min(first + FIT_BLOCK, trials) - 1) for first in range(0, trials, FIT_BLOCK))
+
+
+def fit_task_keys(cells, trials: int) -> tuple:
+    """Every fit-task key of a run: each condition of its cells, block by block.
+
+    Parameters
+    ----------
+    cells : sequence of Cell
+        The run's cells.
+    trials : int
+        Trials per cell.
+    """
+    keys = []
+    # Condition by condition, in the cells' order, then block by block.
+    for condition in condition_cells(cells):
+        for first, last in fit_blocks(trials):
+            keys.append(fit_key(condition, first, last))
+    return tuple(keys)
 
 
 @dataclass(frozen=True)
@@ -560,6 +658,23 @@ def _timed(fn, *args):
     return out, time.perf_counter() - start
 
 
+def array_and_captures(cell: Cell, streams: dict) -> tuple:
+    """(true array, calibration captures) of one trial, from the trial's own two streams for them.
+
+    Parameters
+    ----------
+    cell : Cell
+        Any cell of the condition (error set and scale).
+    streams : dict
+        The trial's streams (``trial_streams``).
+    """
+    # The true array: drawn errors in Study 2; every type off (the ideal array) in Study 1 and at scale 0.
+    model = am.draw_array_errors(error_config(cell), streams["array_errors"], N_ELEMENTS, SPACING)
+    # New calibration data of the true array in every trial, by the calibration rule (plan section 2.3).
+    cal = cb.simulate_calibration(model, streams["calibration"], NOISE_POWER)
+    return model, cal
+
+
 def trial_inputs(cell: Cell, trial: int, seed: int) -> dict:
     """What all methods of a trial share: true array, angles, the snapshots' covariance, calibration data and checks.
 
@@ -575,13 +690,11 @@ def trial_inputs(cell: Cell, trial: int, seed: int) -> dict:
     # The trial's streams depend on the study and the trial only (common random numbers across cells).
     streams = trial_streams(seed, cell.study, trial)
     center, angles = trial_angles(cell, streams["angles"])
-    # The true array: drawn errors in Study 2; every type off (the ideal array) in Study 1 and at scale 0.
-    model = am.draw_array_errors(error_config(cell), streams["array_errors"], N_ELEMENTS, SPACING)
+    # The true array and its calibration captures, each from its own stream.
+    model, cal = array_and_captures(cell, streams)
     # Source power from the SNR per element.
     power = NOISE_POWER * 10.0 ** (cell.snr_db / 10.0)
     x, signal_ratio, noise_ratio = trial_snapshots(model, angles, power, cell.snapshots, streams["signals"], streams["noise"])
-    # New calibration data of the true array in every trial, by the calibration rule (plan section 2.3).
-    cal = cb.simulate_calibration(model, streams["calibration"], NOISE_POWER)
     return {
         "center": center,
         "angles": angles,
@@ -625,30 +738,200 @@ def trial_bounds(cell: Cell, inputs: dict) -> tuple:
     return crb, clb
 
 
-def _fit_row(prefix: str, fit, truth) -> dict:
-    """A fit's convergence flag, residual evaluations, condition number, and largest error in prior standard deviations.
+def _fit_record(fit, truth) -> dict:
+    """What the cells need of one fit, JSON-ready: its parameters, convergence flag, evaluations, condition
+    number, and largest error in prior standard deviations.
 
     Parameters
     ----------
-    prefix : str
-        'plain' or 'reg'.
     fit : CalibrationFit
         The fit.
     truth : array
         The true calibration parameters.
     """
     return {
+        # The fitted parameters: a cell rebuilds the fitted array from them (floats survive JSON exactly).
+        "eta": [float(v) for v in fit.eta],
         # The solver's own convergence flag (plan section 5.9: recorded for every trial).
-        f"{prefix}_converged": int(bool(fit.success)),
-        f"{prefix}_nfev": int(fit.n_evaluations),
+        "converged": int(bool(fit.success)),
+        "nfev": int(fit.n_evaluations),
         # Condition number of the fit's own objective at its solution (plan section 4.6).
-        f"{prefix}_condition": float(fit.report.condition_number),
+        "condition": float(fit.report.condition_number),
         # Largest parameter error, each parameter in units of its prior standard deviation.
-        f"{prefix}_error": float(np.max(np.abs((np.asarray(fit.eta) - truth) / PRIOR_STD))),
+        "error": float(np.max(np.abs((np.asarray(fit.eta) - truth) / PRIOR_STD))),
     }
 
 
-def run_trial(cell: Cell, trial: int, seed: int) -> tuple:
+def trial_fits(cell: Cell, trial: int, seed: int) -> tuple:
+    """Both calibration fits of one trial of a condition, as records ({'plain', 'reg'}), and their wall times (s).
+
+    Parameters
+    ----------
+    cell : Cell
+        Any cell of the condition (they all give the same array and captures).
+    trial : int
+        Trial number.
+    seed : int
+        Root seed.
+    """
+    # Only the array and the captures are needed, drawn from the trial's streams exactly as in trial_inputs.
+    model, cal = array_and_captures(cell, trial_streams(seed, cell.study, trial))
+    # Both fits on the same captures; a fit that did not converge is used as it is.
+    plain, t_plain = _timed(cb.fit_plain, cal)
+    reg, t_reg = _timed(fit_regularized_d2, cal)
+    # The parameters a perfect fit would find, to measure each fit's error.
+    truth = cb.true_parameters(model)
+    return {"plain": _fit_record(plain, truth), "reg": _fit_record(reg, truth)}, {"fit_plain": t_plain, "fit_regularized": t_reg}
+
+
+def fit_block(cell: Cell, first: int, last: int, seed: int) -> dict:
+    """Both fits of trials first to last of the cell's condition, then those of the first trial once more.
+
+    The repeat comes after the other fits of the block, so it would show a fit that depends on what the
+    process computed before (as SciPy's 'lm' solver did on the plain fit, see calibration.py).
+
+    Parameters
+    ----------
+    cell : Cell
+        Any cell of the condition.
+    first, last : int
+        First and last trial (both included).
+    seed : int
+        Root seed.
+
+    Returns
+    -------
+    {'condition', 'first', 'last', 'rows', 'repeatable', 'timing'}, JSON-ready: rows[i] holds the records
+    of trial first + i; repeatable is 1 if the repeated fits are bit-identical to the first ones, else 0.
+    """
+    # One pair of fit records per trial, in trial order.
+    rows = []
+    # Seconds of each fit summed over the block's trials.
+    totals = {part: 0.0 for part in FIT_TIMED_PARTS}
+    for trial in range(first, last + 1):
+        # Both fits of this trial, and their times.
+        records, seconds = trial_fits(cell, trial, seed)
+        rows.append(records)
+        for part, value in seconds.items():
+            totals[part] += value
+    # The repeat check: the same fits again; the exact JSON texts must agree (every bit of every number).
+    again, _ = trial_fits(cell, first, seed)
+    same = json.dumps(again, sort_keys=True) == json.dumps(rows[0], sort_keys=True)
+    repeatable = int(same)
+    # JSON-ready: the checkpoint saves it as one task file.
+    return {"condition": cell.condition, "first": first, "last": last, "rows": rows, "repeatable": repeatable, "timing": {"trials": last - first + 1, "seconds": totals}}
+
+
+def measure_fit_task(key: str, settings: dict) -> dict:
+    """Both fits of one block of trials of one condition: the task function of the run's first step.
+
+    Parameters
+    ----------
+    key : str
+        The fit-task key (``fit_key``).
+    settings : dict
+        ``asdict(DiagnosticSettings)``.
+    """
+    # The validated settings, then the condition and the trials that the key names.
+    s = DiagnosticSettings(**settings)
+    condition, first, last = parse_fit_key(key)
+    # The condition's first catalog cell stands for all of its cells (the same arrays and captures).
+    return fit_block(CONDITION_CELLS[condition], first, last, s.seed)
+
+
+def validate_fit_result(key: str, value, trials: int) -> Optional[str]:
+    """None if value is a complete result of fit task key, else a short reason.
+
+    Parameters
+    ----------
+    key : str
+        The fit-task key.
+    value : object
+        A task result (from a worker or from a checkpoint file).
+    trials : int
+        Trials per cell of the run.
+    """
+    try:
+        condition, first, last = parse_fit_key(key)
+    except ValueError:
+        # A key of another kind, or of no condition of the catalog.
+        return "not a fit-task key"
+    # The block must be one of the blocks of this run's trial count.
+    if (first, last) not in fit_blocks(trials):
+        return "its trials are not a block of this run"
+    # The six fields of fit_block's result, and nothing else.
+    if not isinstance(value, dict) or set(value) != {"condition", "first", "last", "rows", "repeatable", "timing"}:
+        return "not a fit-task result"
+    # It names exactly the key's condition and trials.
+    if value["condition"] != condition or value["first"] != first or value["last"] != last:
+        return "it names other trials"
+    # The repeat flag is 0 or 1.
+    if value["repeatable"] not in (0, 1):
+        return "its repeat flag is malformed"
+    # Timing: the block's trial count and one total per fit.
+    timing = value["timing"]
+    if not isinstance(timing, dict) or timing.get("trials") != last - first + 1 or not isinstance(timing.get("seconds"), dict):
+        return "its timing is malformed"
+    if set(timing["seconds"]) != set(FIT_TIMED_PARTS):
+        return "its timing has other parts"
+    # One pair of records per trial of the block.
+    rows = value["rows"]
+    if not isinstance(rows, list) or len(rows) != last - first + 1:
+        return f"it does not have {last - first + 1} trials"
+    # Every trial: both records, each with its parameters and four numbers.
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != {"plain", "reg"}:
+            return "a trial is malformed"
+        for record in row.values():
+            if not isinstance(record, dict) or set(record) != {"eta", "converged", "nfev", "condition", "error"}:
+                return "a fit record is malformed"
+            if not isinstance(record["eta"], list) or len(record["eta"]) != PRIOR_STD.size:
+                return "a fit record has the wrong number of parameters"
+    return None
+
+
+def validate_task(key: str, value, trials: int) -> Optional[str]:
+    """Either kind of task of a run: a fit task by its key's prefix, otherwise a cell.
+
+    Parameters are those of ``validate_fit_result``.
+    """
+    # Fit-task keys start with FIT_PREFIX; no cell ID does.
+    if key.startswith(FIT_PREFIX):
+        return validate_fit_result(key, value, trials)
+    return validate_cell_result(key, value, trials)
+
+
+def _block_trials(block: dict) -> list:
+    """The per-trial fits of one fit-task result, each with the task's repeat flag: [{'plain', 'reg', 'repeatable'}]."""
+    return [{"plain": row["plain"], "reg": row["reg"], "repeatable": block["repeatable"]} for row in block["rows"]]
+
+
+def condition_fits(checkpoint: Checkpoint, condition: str, trials: int) -> list:
+    """Both fits of every trial of one condition, read from the run's fit tasks in the checkpoint, by trial.
+
+    Parameters
+    ----------
+    checkpoint : Checkpoint
+        The run's checkpoint, holding every fit task of the condition.
+    condition : str
+        The condition.
+    trials : int
+        Trials per cell.
+    """
+
+    def validate(key, value):
+        """A complete fit-task result of this run, or the reason why not."""
+        return validate_fit_result(key, value, trials)
+
+    # The blocks in trial order give the trials in order.
+    out = []
+    for first, last in fit_blocks(trials):
+        # A missing or damaged fit task stops the cell: it cannot be measured without its fits.
+        out += _block_trials(checkpoint.read(fit_key(condition, first, last), validate=validate))
+    return out
+
+
+def run_trial(cell: Cell, trial: int, seed: int, fits: dict) -> tuple:
     """One trial of one cell: (its row, in COLUMNS order; the wall time of each timed part in seconds).
 
     Parameters
@@ -659,15 +942,17 @@ def run_trial(cell: Cell, trial: int, seed: int) -> tuple:
         Trial number.
     seed : int
         Root seed.
+    fits : dict
+        The trial's two fits, computed once for its condition: {'plain', 'reg', 'repeatable'} (``fit_block``).
     """
     start = time.perf_counter()
     inputs = trial_inputs(cell, trial, seed)
     angles, model, r, k = inputs["angles"], inputs["model"], inputs["r"], cell.sources
     cal = inputs["cal"]
-    # Both calibration fits of the trial, on the same captures; a fit that did not converge is used as it is.
-    plain, t_plain = _timed(cb.fit_plain, cal)
-    reg, t_reg = _timed(fit_regularized_d2, cal)
-    seconds = {"fit_plain": t_plain, "fit_regularized": t_reg}
+    # The fitted arrays, rebuilt from the fitted parameters exactly as the fits built them.
+    plain_model = am.model_from_parameters(fits["plain"]["eta"], N_ELEMENTS, SPACING)
+    reg_model = am.model_from_parameters(fits["reg"]["eta"], N_ELEMENTS, SPACING)
+    seconds = {}
     values = {
         "trial": trial,
         "true_0": float(angles[0]),
@@ -684,14 +969,16 @@ def run_trial(cell: Cell, trial: int, seed: int) -> tuple:
         "input_digest": covariance_digest(r),
     }
     values.update(error_summary(model))
-    # The parameters a perfect fit would find, to measure each fit's error.
-    truth = cb.true_parameters(model)
-    values.update(_fit_row("plain", plain, truth))
-    values.update(_fit_row("reg", reg, truth))
+    # Each fit's convergence flag, evaluations, condition number and error (plan section 5.9: every trial).
+    for prefix in ("plain", "reg"):
+        for part in ("converged", "nfev", "condition", "error"):
+            values[f"{prefix}_{part}"] = fits[prefix][part]
+    # 1 if the fit task behind these fits repeated its first fit bit for bit.
+    values["fits_repeatable"] = fits["repeatable"]
     # Every method gets the same sample covariance; the digest each one received is compared below.
     digests = []
     for name in METHODS:
-        (padded, found, received), seconds[name] = _timed(estimate, name, r, k, plain.model, reg.model, model)
+        (padded, found, received), seconds[name] = _timed(estimate, name, r, k, plain_model, reg_model, model)
         digests.append(received)
         values[f"{name}_found"] = found
         values[f"{name}_0"] = float(padded[0])
@@ -707,8 +994,8 @@ def run_trial(cell: Cell, trial: int, seed: int) -> tuple:
     return [values[c] for c in COLUMNS], seconds
 
 
-def measure_cell(cell_id: str, settings: dict) -> dict:
-    """Measure every trial of one cell: the task function of the run (module level, so worker processes can use it).
+def measure_cell(cell_id: str, settings: dict, checkpoint: Optional[Checkpoint] = None) -> dict:
+    """Measure every trial of one cell: the task function of the run's second step (module level, for workers).
 
     Parameters
     ----------
@@ -716,6 +1003,9 @@ def measure_cell(cell_id: str, settings: dict) -> dict:
         The cell's ID.
     settings : dict
         ``asdict(DiagnosticSettings)``.
+    checkpoint : Checkpoint, optional
+        The run's checkpoint, whose fit tasks hold this cell's fits. Without it (direct use, tests) the cell
+        fits its condition itself, in the same blocks, which gives the same fits.
 
     Returns
     -------
@@ -723,11 +1013,19 @@ def measure_cell(cell_id: str, settings: dict) -> dict:
     """
     s = DiagnosticSettings(**settings)
     cell = CELLS_BY_ID[cell_id]
+    if checkpoint is not None:
+        # The fits of the cell's condition, computed once by the run's first step.
+        fits = condition_fits(checkpoint, cell.condition, s.trials)
+    else:
+        # Direct use: the same blocks, fitted here.
+        fits = []
+        for first, last in fit_blocks(s.trials):
+            fits += _block_trials(fit_block(cell, first, last, s.seed))
     rows = []
     # Seconds summed over the trials, per timed part.
     totals = {part: 0.0 for part in TIMED_PARTS}
     for trial in range(s.trials):
-        row, seconds = run_trial(cell, trial, s.seed)
+        row, seconds = run_trial(cell, trial, s.seed, fits[trial])
         rows.append(row)
         for part, value in seconds.items():
             totals[part] += value
@@ -953,7 +1251,16 @@ def _check_bounds(cell: Cell, tab: dict) -> Optional[str]:
     return None
 
 
-# The per-cell data checks with their frozen limits (plan section 5.10).
+def _check_fits_repeatable(cell: Cell, tab: dict) -> Optional[str]:
+    """Every trial's fits come from a fit task whose repeated first fit was bit-identical (fit_block)."""
+    # The trials whose fits come from a fit task that failed its repeat.
+    bad = int(np.sum(tab["fits_repeatable"] != 1))
+    if bad:
+        return f"{bad} trials come from fit tasks whose repeated fit differed"
+    return None
+
+
+# The per-cell data checks with their frozen limits (plan section 5.10; "Fits repeatable" added in d2-v2).
 CELL_CHECKS = (
     ("No NaN", "none outside the padding; every bound finite and positive", _check_no_nan),
     ("Angles", "|c| <= w; separation equal to its setting to 1e-9 deg; mean c/w within 5 SE of 0", _check_angles),
@@ -963,6 +1270,7 @@ CELL_CHECKS = (
     ("Identical inputs", "every method received the same sample covariance", _check_inputs),
     ("Study 1 oracle", "equal to method 3 exactly", _check_study1_oracle),
     ("Bounds", "calibration-limited bound >= Cramer-Rao bound; equal at scale 0", _check_bounds),
+    ("Fits repeatable", "each fit task fits its first trial twice with bit-identical results", _check_fits_repeatable),
 )
 # The check across cells.
 COMMON_CHECK = ("Common random numbers", "c/w equal in every cell of a study; fits equal in every cell of a condition")
@@ -1146,6 +1454,9 @@ def build_manifest(settings: DiagnosticSettings, cells, patterns=()) -> dict:
             "snr_db": cb.CALIBRATION_SNR_DB,
             "snapshots": cb.CALIBRATION_SNAPSHOTS,
             "regularized_prior": "scale-1 prior Sigma_1 with the noise weights s_i^2",
+            # SciPy's least-squares method of both fits (d2-v1 used 'lm'), and the trials per fit task.
+            "solver": cb.SOLVER_METHOD,
+            "fit_task_trials": FIT_BLOCK,
         },
         "bounds": {"calibration_limited_prior": "scale^2 * Sigma_1; the Cramer-Rao bound at scale 0"},
         # The frozen metric constants the analysis uses.
@@ -1169,6 +1480,17 @@ def build_manifest(settings: DiagnosticSettings, cells, patterns=()) -> dict:
             "platform": f"{sys.platform}-{platform.machine()}",
         },
     }
+
+
+def table_cell(text: str) -> str:
+    """Text that is safe inside a Markdown table cell: each pipe character escaped (a limit may say |c| <= w).
+
+    Parameters
+    ----------
+    text : str
+        The cell's text.
+    """
+    return text.replace("|", "\\|")
 
 
 def render_report(manifest: dict, cells, tables, checks) -> str:
@@ -1196,7 +1518,7 @@ def render_report(manifest: dict, cells, tables, checks) -> str:
     lines += ["", "## Data checks", "", "| Check | Limit | Result |", "|---|---|---|"]
     for check in checks:
         result = "pass" if check.passed else f"**FAIL** in {len(check.failures)} cells"
-        lines.append(f"| {check.name} | {check.limit} | {result} |")
+        lines.append(f"| {check.name} | {table_cell(check.limit)} | {result} |")
     failed = [c for c in checks if not c.passed]
     if failed:
         # Up to five failing cells per check, so the cause can be found.
@@ -1269,10 +1591,16 @@ def memory_pass(seed: int, cell_ids=MEMORY_CELLS) -> dict:
     return out
 
 
-def estimate_full_run(results: dict, workers: int) -> dict:
-    """Estimated time of the full run (every cell, 1000 trials) from the measured time per trial of this run.
+def _coupling_on(cell: Cell) -> bool:
+    """True if the cell's condition has mutual coupling; without it the plain fit is nearly singular and slow (plan section 4.6)."""
+    return bool(error_config(cell).coupling)
 
-    The mean time per trial is taken per study and source count (NaN for a group this run did not measure).
+
+def estimate_full_run(results: dict, workers: int, fit_results: Optional[dict] = None) -> dict:
+    """Estimated time of the full run (every cell and condition, 1000 trials) from this run's measured times.
+
+    Cells: the mean time per trial by study and source count. Fits: the mean time per trial of both fits by
+    study and by whether coupling is on. NaN for a group this run did not measure.
 
     Parameters
     ----------
@@ -1280,23 +1608,37 @@ def estimate_full_run(results: dict, workers: int) -> dict:
         Cell results by ID (their 'timing').
     workers : int
         Worker processes, for the wall-time estimate.
+    fit_results : dict, optional
+        Fit-task results by key (their 'timing').
     """
-    # Seconds and trials per (study, number of sources).
-    per_trial = {}
+    # Cells: seconds and trials per (study, number of sources).
+    per_cell = {}
     for key, value in results.items():
         cell = CELLS_BY_ID[key]
         group = (cell.study, cell.sources)
-        seconds, trials = per_trial.get(group, (0.0, 0))
-        per_trial[group] = (seconds + value["timing"]["seconds"]["trial"], trials + value["timing"]["trials"])
-    # Every cell of the catalog at the mean time per trial of its group.
+        seconds, trials = per_cell.get(group, (0.0, 0))
+        per_cell[group] = (seconds + value["timing"]["seconds"]["trial"], trials + value["timing"]["trials"])
+    # Fits: seconds of both fits and trials per (study, coupling on).
+    per_fit = {}
+    for value in (fit_results or {}).values():
+        cell = CONDITION_CELLS[value["condition"]]
+        group = (cell.study, _coupling_on(cell))
+        seconds, trials = per_fit.get(group, (0.0, 0))
+        per_fit[group] = (seconds + sum(value["timing"]["seconds"].values()), trials + value["timing"]["trials"])
     cpu = 0.0
+    # Every cell of the catalog at the mean time per trial of its group.
     for cell in catalog():
-        seconds, trials = per_trial.get((cell.study, cell.sources), (math.nan, 1))
+        seconds, trials = per_cell.get((cell.study, cell.sources), (math.nan, 1))
         cpu += TRIALS * seconds / trials
-    return {"cpu_hours": cpu / 3600.0, "wall_hours": cpu / 3600.0 / workers, "workers": workers, "basis": "mean time per trial by study and source count"}
+    # Every condition's fits once, at the mean time per trial of its group.
+    for cell in CONDITION_CELLS.values():
+        seconds, trials = per_fit.get((cell.study, _coupling_on(cell)), (math.nan, 1))
+        cpu += TRIALS * seconds / trials
+    basis = "cells: mean time per trial by study and source count; fits: by study and coupling on or off"
+    return {"cpu_hours": cpu / 3600.0, "wall_hours": cpu / 3600.0 / workers, "workers": workers, "basis": basis}
 
 
-def build_performance(results: dict, memory: dict, workers: int, argv, session_seconds: float) -> dict:
+def build_performance(results: dict, memory: dict, workers: int, argv, session_seconds: float, fit_results: Optional[dict] = None) -> dict:
     """performance.json: run times and memory. They are not repeatable, so they stay out of the other outputs.
 
     Parameters
@@ -1311,12 +1653,23 @@ def build_performance(results: dict, memory: dict, workers: int, argv, session_s
         This invocation's arguments.
     session_seconds : float
         Wall time of this invocation (s).
+    fit_results : dict, optional
+        Fit-task results by key.
     """
     cells = {}
     for key, value in results.items():
         t = value["timing"]["trials"]
-        # Mean seconds per trial of every timed part (each method, each fit, the bounds, the whole trial).
+        # Mean seconds per trial of every timed part (each method, the bounds, the whole trial).
         cells[key] = {part: s / t for part, s in value["timing"]["seconds"].items()}
+    # Both fits' mean seconds per trial, per condition (all blocks of a condition together).
+    sums = {}
+    for value in (fit_results or {}).values():
+        entry = sums.setdefault(value["condition"], {"trials": 0, "seconds": {part: 0.0 for part in FIT_TIMED_PARTS}})
+        entry["trials"] += value["timing"]["trials"]
+        for part, s in value["timing"]["seconds"].items():
+            entry["seconds"][part] += s
+    # Mean seconds per trial of each fit, per condition.
+    fits = {condition: {part: s / e["trials"] for part, s in e["seconds"].items()} for condition, e in sums.items()}
     return {
         "benchmark_version": BENCHMARK_VERSION,
         "argv": None if argv is None else list(argv),
@@ -1325,8 +1678,9 @@ def build_performance(results: dict, memory: dict, workers: int, argv, session_s
         "blas_threads": {name: os.environ.get(name) for name in BLAS_THREAD_VARIABLES},
         "this_invocation_seconds": session_seconds,
         "seconds_per_trial": cells,
+        "fit_seconds_per_trial": fits,
         "memory_peak_kib": memory,
-        "estimate_full_run": estimate_full_run(results, workers),
+        "estimate_full_run": estimate_full_run(results, workers, fit_results),
     }
 
 
@@ -1374,9 +1728,19 @@ def summarize_cell(key: str, value) -> str:
     return f"outliers {o5} (5b) and {o6} (oracle) of {len(value['rows'])}"
 
 
+def summarize_fits(key: str, value) -> str:
+    """The progress line's summary of a finished fit task: both fits' convergence and the repeat check."""
+    # Converged fits of each kind in the block, and the repeat flag in words.
+    n = len(value["rows"])
+    plain = sum(row["plain"]["converged"] for row in value["rows"])
+    reg = sum(row["reg"]["converged"] for row in value["rows"])
+    repeat = "repeatable" if value["repeatable"] else "NOT REPEATABLE"
+    return f"converged {plain} (plain) and {reg} (regularized) of {n}, {repeat}"
+
+
 # ---------------------------------------------------------------- run
 def run_diagnostic(output_dir, settings: DiagnosticSettings, cells, patterns=(), workers: int = 1, resume: bool = False, measure=measure_cell, progress=print, argv=None, memory: bool = True) -> dict:
-    """Measure every cell (continuing a checkpoint if asked), then publish the checked outputs, then drop the checkpoint.
+    """Fit every condition, measure every cell (continuing a checkpoint if asked), publish the checked outputs, drop the checkpoint.
 
     Parameters
     ----------
@@ -1393,7 +1757,8 @@ def run_diagnostic(output_dir, settings: DiagnosticSettings, cells, patterns=(),
     resume : bool
         Continue a stopped run from its checkpoint.
     measure : callable
-        measure(cell_id, settings_dict) -> cell result; replaceable in tests (module level when workers > 1).
+        measure(cell_id, settings_dict, checkpoint) -> cell result; replaceable in tests (module level when
+        workers > 1). The fit tasks always run first, with ``measure_fit_task``.
     progress : callable or None
         Receives the progress lines.
     argv : sequence of str, optional
@@ -1416,20 +1781,24 @@ def run_diagnostic(output_dir, settings: DiagnosticSettings, cells, patterns=(),
     manifest = build_manifest(settings, cells, patterns)
     # The manifest is the fingerprint: a resumed run must have exactly the same one.
     checkpoint = Checkpoint.open(output_dir, manifest, resume)
+    # The cells' keys, and every fit task of their conditions.
     keys = [cell.cell_id for cell in cells]
+    fit_keys = list(fit_task_keys(cells, settings.trials))
 
     def validate(key, value):
-        """A complete result of this run's trial count, or the reason why not."""
-        return validate_cell_result(key, value, settings.trials)
+        """A complete result (fit task or cell) of this run's trial count, or the reason why not."""
+        return validate_task(key, value, settings.trials)
 
-    # Only the cells missing from the checkpoint are measured; each one is saved as soon as it is done.
-    results = run_tasks(keys, measure, (asdict(settings),), checkpoint, workers=workers, progress=progress, summarize=summarize_cell, validate=validate)
+    # Step 1: both calibration fits of every trial, once per condition, in blocks; each block saved when done.
+    fit_results = run_tasks(fit_keys, measure_fit_task, (asdict(settings),), checkpoint, workers=workers, progress=progress, summarize=summarize_fits, validate=validate, other_keys=keys)
+    # Step 2: the cells, which read their condition's fits from the checkpoint; only the missing cells run.
+    results = run_tasks(keys, measure, (asdict(settings), checkpoint), checkpoint, workers=workers, progress=progress, summarize=summarize_cell, validate=validate, other_keys=fit_keys)
     # Everything below is computed from the saved results only, so a resumed run gives the same files.
     tables = {key: cell_table(results[key]) for key in keys}
     checks = data_checks(cells, tables)
     report = render_report(manifest, cells, tables, checks)
     memory_result = memory_pass(settings.seed) if memory else {}
-    performance = build_performance(results, memory_result, workers, argv, time.perf_counter() - session_start)
+    performance = build_performance(results, memory_result, workers, argv, time.perf_counter() - session_start, fit_results)
 
     def write(folder):
         """Write every output into the partial folder."""
@@ -1454,7 +1823,7 @@ def main(argv=None, measure=measure_cell) -> int:
     and 130 when it was stopped with Ctrl+C.
     """
     parser = argparse.ArgumentParser(prog=f"python -m {TOOL}", description="Track D, stage D2: the classical DOA diagnostic (plan section 5).")
-    parser.add_argument("--output", type=Path, required=True, help="new run folder, for example data/track_d/d2-v1 (must not exist)")
+    parser.add_argument("--output", type=Path, required=True, help="new run folder, for example data/track_d/d2-v2 (must not exist)")
     parser.add_argument("--quick", action="store_true", help=f"smoke run: {len(quick_catalog())} cells, {QUICK_TRIALS} trials each; not for analysis")
     parser.add_argument("--trials", type=int, default=None, help=f"trials per cell (default {TRIALS}, or {QUICK_TRIALS} with --quick)")
     parser.add_argument("--seed", type=int, default=ROOT_SEED, help=f"root seed (default {ROOT_SEED})")
@@ -1475,7 +1844,9 @@ def main(argv=None, measure=measure_cell) -> int:
     except ValueError as error:
         # parser.error prints the usage and exits with code 2.
         parser.error(str(error))
-    print(f"{len(cells)} cells x {trials} trials, {args.workers} workers -> {args.output}", flush=True)
+    # The fit tasks run first; the banner counts both steps.
+    n_fits = len(fit_task_keys(cells, trials))
+    print(f"{n_fits} fit tasks, then {len(cells)} cells x {trials} trials, {args.workers} workers -> {args.output}", flush=True)
     try:
         result = run_diagnostic(
             args.output,
@@ -1493,8 +1864,8 @@ def main(argv=None, measure=measure_cell) -> int:
         print(f"error: {error}", file=sys.stderr, flush=True)
         return 2
     except KeyboardInterrupt:
-        # Finished cells are safe in the checkpoint.
-        print(f"stopped. Finished cells are kept in {checkpoint_dir(args.output)}; rerun the same command with --resume.", file=sys.stderr, flush=True)
+        # Finished tasks (fits and cells) are safe in the checkpoint.
+        print(f"stopped. Finished tasks are kept in {checkpoint_dir(args.output)}; rerun the same command with --resume.", file=sys.stderr, flush=True)
         return 130
     passed = all(check.passed for check in result["checks"])
     full = result["performance"]["estimate_full_run"]

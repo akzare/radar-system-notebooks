@@ -179,6 +179,65 @@ def test_tasks_of_another_task_list_are_refused(tmp_path):
         ck.run_tasks(["a"], lambda key: {}, (), cp, progress=None)
 
 
+def test_a_run_in_two_steps_shares_one_checkpoint_and_each_step_resumes_alone(tmp_path):
+    cp = _open(tmp_path)
+    first, second = ["f1", "f2"], ["c1", "c2"]
+    # Step 1 finished; step 2 was stopped after c1, which read f1.
+    ck.run_tasks(first, lambda key: {"k": key}, (), cp, progress=None, other_keys=second)
+    cp.save("c1", {"k": "c1", "read": "f1"})
+    calls = []
+
+    def later(key):
+        """A task of step 2: reads the result of its step-1 task from the checkpoint."""
+        calls.append(key)
+        return {"k": key, "read": cp.read("f" + key[1:])["k"]}
+
+    def never(key):
+        """Step 1 is finished, so none of its tasks may run again."""
+        raise AssertionError(f"task {key} ran again")
+
+    lines = []
+    # Each step loads only its own tasks and leaves the other step's files alone.
+    assert ck.run_tasks(first, never, (), cp, progress=lines.append, other_keys=second) == {"f1": {"k": "f1"}, "f2": {"k": "f2"}}
+    out = ck.run_tasks(second, later, (), cp, progress=lines.append, other_keys=first)
+    assert calls == ["c2"] and out == {"c1": {"k": "c1", "read": "f1"}, "c2": {"k": "c2", "read": "f2"}}
+    assert lines[0] == "resuming: 2 of 2 tasks were finished earlier, 0 to go"
+    assert lines[1] == "resuming: 1 of 2 tasks were finished earlier, 1 to go"
+    # Without other_keys the other step's files are foreign; a key of both steps is refused.
+    with pytest.raises(ValueError, match="not part of this run"):
+        ck.run_tasks(first, never, (), cp, progress=None)
+    with pytest.raises(ValueError, match="another step"):
+        ck.run_tasks(first, never, (), cp, progress=None, other_keys=["f1"])
+
+
+def test_read_returns_one_finished_task_and_refuses_missing_foreign_or_incomplete_ones(tmp_path):
+    cp = _open(tmp_path)
+    cp.save("a", {"v": 1})
+    cp.save("neg", {"v": -1})
+
+    def positive(key, value):
+        """A complete result has a value of at least 0."""
+        return None if value["v"] >= 0 else "negative"
+
+    assert cp.read("a") == {"v": 1} and cp.read("a", validate=positive) == {"v": 1}
+    with pytest.raises(ValueError, match="incomplete: negative"):
+        cp.read("neg", validate=positive)
+    with pytest.raises(ValueError, match="cannot be read"):
+        cp.read("missing")
+    # A copied file whose record names another key, and a file of another fingerprint.
+    path = cp.folder / ("a" + ck.TASK_SUFFIX)
+    record = json.loads(path.read_text(encoding="utf-8"))
+    (cp.folder / ("copy" + ck.TASK_SUFFIX)).write_text(json.dumps(record), encoding="utf-8")
+    with pytest.raises(ValueError, match="not the task record"):
+        cp.read("copy")
+    record["fingerprint"] = "0" * 64
+    path.write_text(json.dumps(record), encoding="utf-8")
+    with pytest.raises(ValueError, match="other settings"):
+        cp.read("a")
+    # Unlike load, read renames nothing.
+    assert path.exists() and not list(cp.folder.glob("*" + ck.DAMAGED_SUFFIX))
+
+
 def test_an_interrupted_task_run_resumes_with_the_same_values(tmp_path):
     def worker(key):
         """A deterministic task."""

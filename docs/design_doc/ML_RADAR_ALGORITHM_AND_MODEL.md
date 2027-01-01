@@ -8,7 +8,8 @@ Track D of the [ML plan](ML_RADAR_DETECTION_PROPOSAL.md).
 - Sections 5 to 8 describe stage D1 (array model, calibration, bounds,
   maximum likelihood), verified on 2026-12-31.
 - Sections 9 and 10 describe stage D2 (the diagnostic, its metrics and the
-  gate). The code and its tests are written; nothing has been run yet.
+  gate), benchmark `d2-v2`. Its tests and its quick run have passed; the
+  main run has not been made yet.
 - Each phase updates this document with what it implemented (plan §2.2
   item 12).
 
@@ -166,9 +167,20 @@ deviations and the tests.
 - The capture amplitude is removed in closed form: rᵢ = v̂ᵢ − a cᵢ with
   cᵢ = aᴴv̂ᵢ / aᴴa. The Jacobian is analytic:
   ∂c/∂η_m = d_mᴴv̂/aᴴa − (aᴴv̂) 2 Re(aᴴd_m)/(aᴴa)², ∂r = −(d c + a ∂c).
-- Real and imaginary parts are stacked; SciPy's Levenberg-Marquardt solver
-  minimizes the sum of squares from η = 0. The prior enters as extra rows
-  L⁻¹η/√2 with Σ₁ = LLᵀ.
+- Real and imaginary parts are stacked; SciPy's trust-region reflective
+  solver (`least_squares`, method `trf`) minimizes the sum of squares from
+  η = 0, with tolerances of 10⁻¹⁴ and at most 2,000 evaluations. The prior
+  enters as extra rows L⁻¹η/√2 with Σ₁ = LLᵀ.
+- **Why not Levenberg-Marquardt.** SciPy's `lm` (MINPACK) was the solver
+  until 2026-12-31. On the nearly singular plain fit (zero coupling) it took
+  different paths from the same inputs, 65 or 67 evaluations, depending on
+  what the process had computed before, even between fresh processes. The
+  D2 quick run showed it as plain fits that differed between cells of one
+  condition. `trf` repeated its fits bit for bit in every test, in 30 of 30
+  stress trials (two processes, five fits each, with unrelated memory use in
+  between), where `lm` differed in 1 of 30. In the quick run's trials both
+  solvers failed to converge in the same trials, which reach the
+  evaluation cap. `trf` is about 30% slower.
 - **Noise weight.** sᵢ² = λ₁σ² / (N (λ₁ − σ²)²) is the variance of each of
   the seven components of v̂ᵢ orthogonal to v, so E‖v̂ᵢ − v‖² = 7 sᵢ² after
   phase alignment (not 8 sᵢ²: the component along v does not vary to first
@@ -221,11 +233,13 @@ over the K angles. P_A projects onto the span of the K steering vectors.
   spectrum (Bartlett, MUSIC) on the same kind of grid, each refined
   locally. MUSIC with an array model normalizes the null spectrum by ‖a‖².
 
-## 9. The D2 diagnostic (implemented, D2: `doa_diagnostic`; not run yet)
+## 9. The D2 diagnostic (implemented, D2: `doa_diagnostic`; quick runs only)
 
 The diagnostic measures the eight methods of §1 in many conditions, with
-the frozen settings of plan §5.10 (benchmark version `d2-v1`). Changing any
-of them needs a new benchmark version.
+the frozen settings of plan §5.10 (benchmark version `d2-v2`). Changing any
+of them needs a new benchmark version. `d2-v2` replaced `d2-v1` on
+2026-12-31, before any full run: the fits use `trf` (§6) and run once per
+condition (§9.6), and the data check "Fits repeatable" was added (§9.5).
 
 | Study | Array | Question | Cells |
 |---|---|---|---|
@@ -265,8 +279,11 @@ flowchart TD
    columns: X = A(θ) √p S + σ N, with p the source power for the cell's SNR
    and σ² = 1. Every method gets R̂ = X Xᴴ / K.
 4. **Calibration.** New captures of the true array in every trial, by the
-   calibration rule (plan §2.3), and both fits of §6. A fit that did not
-   converge is used as it is; its convergence flag is recorded.
+   calibration rule (plan §2.3), and both fits of §6. The captures are the
+   same in every cell of a condition, so the fits are computed once per
+   condition and trial, in the run's first step (§9.6), and each cell
+   rebuilds both fitted arrays from the saved parameters, bit for bit. A fit
+   that did not converge is used as it is; its convergence flag is recorded.
 5. **Methods.** The eight estimates; each method's input covariance is
    digested and compared with R̂'s digest.
 6. **Bounds.** Per source, in deg²: the Cramér-Rao bound for the true array,
@@ -320,6 +337,7 @@ exact text. Columns:
 | `cal_rule_ok`, `cal_snr_ratio` | The captures follow the rule; mean of (λ₁ − σ̂²) / (p ‖a‖²) over the three captures |
 | `err_<type>_max`, `err_<type>_ms` | Largest magnitude and mean square of each error type of the true array (dB, deg, wavelength, \|c\|) |
 | `plain_*`, `reg_*` | Each fit: converged (0 or 1), residual evaluations, condition number, largest parameter error in prior standard deviations |
+| `fits_repeatable` | 1 if the fit task behind this trial's fits repeated its first fit bit for bit (§9.5) |
 | `crb_0`, `crb_1`, `clb_0`, `clb_1` | Both bounds per source (deg²) |
 | `input_digest`, `inputs_identical` | Digest of R̂; 1 if every method received it |
 | `<method>_found`, `<method>_0`, `<method>_1` | Number of estimates and the sorted estimates (NaN where none) |
@@ -341,12 +359,13 @@ snapshots, s the scale and W the scale-1 range.
 | Identical inputs | Every method received R̂ | — |
 | Study 1 oracle | Equal to method 3 exactly: the true array is the ideal one | — |
 | Bounds | Calibration-limited bound ≥ Cramér-Rao bound (to 1e-9 relative), equal at scale 0 | Not knowing the errors can only lose information |
+| Fits repeatable (`d2-v2`) | Each fit task fits its first trial a second time, after the rest of its block; both results bit-identical | A fit that depends on the process's earlier work would differ here, as `lm`'s did (§6) |
 | Common random numbers | c / w equal in every cell of a study (to 1e-12); fits equal in every cell of a condition | — |
 
 ### 9.6 Checkpoint and resume (`checkpoint`)
 
-A full run takes hours. Each finished cell is kept on disk at once, so a
-stop loses at most the cells that were running (plan §2.2 item 13).
+A full run takes hours. Each finished task is kept on disk at once, so a
+stop loses at most the tasks that were running (plan §2.2 item 13).
 
 ```mermaid
 flowchart TD
@@ -354,16 +373,29 @@ flowchart TD
     O -->|yes, no --resume| R1["Refuse"]
     O -->|yes, --resume| F{"Same fingerprint?"}
     F -->|no| R2["Refuse"]
-    F -->|yes| L["Load finished cells;<br/>set damaged files aside"]
-    N --> RUN["Measure the missing cells;<br/>save each one at once"]
-    L --> RUN
+    F -->|yes| L["Load finished tasks;<br/>set damaged files aside"]
+    N --> FIT["Step 1: the missing fit tasks;<br/>save each one at once"]
+    L --> FIT
+    FIT --> RUN["Step 2: the missing cells, each reading<br/>its condition's fits; save each one at once"]
     RUN --> W["Write outputs to output.partial"]
     W --> V["Read every file back and compare"]
     V --> P["Rename output.partial to output"]
     P --> D["Delete the checkpoint"]
 ```
 
-- **Task.** One cell; about a minute at 1,000 trials.
+- **Tasks, in two steps.**
+  1. **Fit tasks**: both fits of 50 trials of one condition, then the
+     block's first trial fitted once more (the check "Fits repeatable").
+     17 conditions × 20 blocks = 340 tasks. Key:
+     `fits_<condition>_t<first>-<last>`, for example
+     `fits_s2_all_x1.0_t0050-0099`. About 1 to 2 minutes without coupling
+     (the plain fit is nearly singular, 1.2 to 2.1 s per trial), 7 seconds
+     with it.
+  2. **Cells**: one cell; 40 seconds to 3 minutes at 1,000 trials. It reads
+     its condition's fits with `Checkpoint.read`, which refuses a missing,
+     foreign or incomplete file. Each step's call of `run_tasks` names the
+     other step's keys (`other_keys`), so neither takes the other's files
+     for foreign ones.
 - **Fingerprint.** The run's `manifest.json`: settings, cells, seed, git
   commit, a digest of the package source and the versions, and the command
   without `--output`, `--workers` and `--resume`. No timestamps. Every task
@@ -374,22 +406,26 @@ flowchart TD
   under a real name.
 - **Damaged files.** A task file that cannot be read, names another key or
   fingerprint, or is incomplete is renamed `.damaged`, reported, and its
-  cell is measured again.
-- **Workers.** With more than one, cells run in processes started with
+  task runs again.
+- **Workers.** With more than one, tasks run in processes started with
   `spawn`, each with one BLAS thread (a multi-threaded BLAS may sum in
   another order and change the last digits). The command-line process also
   sets one thread before NumPy loads.
-- **Progress.** One line per finished cell: the count, the cell, method 5b's
-  and the oracle's outliers, the time so far and the time left (this
-  invocation's mean time per cell times the cells missing).
+- **Progress.** One line per finished task: the count, the task, a summary
+  (a fit task: both fits' convergence and "repeatable" or "NOT REPEATABLE";
+  a cell: method 5b's and the oracle's outliers), the time so far and the
+  time left (this step's mean time per task times the tasks missing).
 
-**Why a resumed run is byte-identical.** A cell's result depends only on its
-own factors and its trials' streams. The outputs are computed only from the
-saved results, and the run uses the values as they read back from their
-task files, exactly as a resumed run loads them. No repeatable file holds a
-time; run times and memory go to `performance.json` only. The tests compare
-a stopped and resumed run, a killed and resumed run and a two-worker run
-with an uninterrupted one, file by file.
+**Why a resumed run is byte-identical.** A fit task's result depends only on
+its condition and its trials' streams; a cell's on its own factors, its
+trials' streams and its condition's saved fits. The outputs are computed
+only from the saved results, and the run uses the values as they read back
+from their task files, exactly as a resumed run loads them. No repeatable
+file holds a time; run times and memory go to `performance.json` only. The
+tests compare a stopped and resumed run, a killed and resumed run, a run
+with a damaged cell file, a run with a damaged fit file and a two-worker run
+with an uninterrupted one, file by file. The quick run of 2026-12-31 gave
+the same files with 1, 3 and 7 workers.
 
 ## 10. Metrics, intervals and the gate (implemented, D2: `doa_metrics`, `doa_analysis`)
 
@@ -482,8 +518,8 @@ in `analysis.md`.
 | Phase | Content | Status |
 |---|---|---|
 | PR 0 | The plan, Amendment 1, the commands file and this document | Merged |
-| PR 1, stage D1 | §5 to §8 | Verified 2026-12-31 (54 D1 tests, 71 planted bugs caught); in review |
-| PR 2, stage D2 | §9 and §10 | Code and tests written on `track-d-d2-diagnostic`; not run yet |
+| PR 1, stage D1 | §5 to §8 | Verified 2026-12-31 (54 D1 tests, 71 planted bugs caught); merged (#3) |
+| PR 2, stage D2 | §9 and §10 | Benchmark `d2-v2` on `track-d-d2-diagnostic`: tests, planted bugs and the quick run passed 2026-12-31; the D2 audit and the main run are next |
 | Gate | Plan §6 | — |
 | D3 | A learned estimator | Only after a passed gate and your approval |
 
@@ -500,7 +536,14 @@ in `analysis.md`.
   |c| = 0.178), falling with the coupling limit from 8,750 at 0.001 to 55.6
   at 0.178, and a singular fit at zero coupling in 20 of 20 draws
   ([`VALIDATION.md`](../VALIDATION.md)).
-- **D2**: no run yet.
+- **D2, quick runs of 2026-12-31** (smoke tests, not for analysis). The
+  `d2-v1` quick run failed its data check "Common random numbers": the plain
+  fit's columns took 4 different versions in the 12 Study 1 cells, while the
+  regularized fit's were identical everywhere. The cause was the `lm` solver
+  (§6). The `d2-v2` quick run passed every data check, gave the same files
+  with 1, 3 and 7 workers, and estimated the main run at about 3 hours on
+  the 8-thread laptop ([`ML_RADAR_COMMANDS.md`](ML_RADAR_COMMANDS.md),
+  section 4). No main run yet.
 - **Your probes** (plan §5.8) are for sanity only. Nothing is tuned toward
   them.
 

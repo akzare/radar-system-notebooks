@@ -1,10 +1,11 @@
-"""Tests of radar_sim.doa_diagnostic: the frozen catalog, the scene, each method's inputs, the data checks, and
-checkpoint and resume of real (small) runs.
+"""Tests of radar_sim.doa_diagnostic: the frozen catalog, the scene, each method's inputs, the shared
+calibration fits, the data checks, and checkpoint and resume of real (small) runs.
 
 References: the plan's cell counts and IDs (section 5.10); snapshots rebuilt by hand from the same streams;
-recording stand-ins for the estimators and the bound; planted anomalies for the data checks; and
-uninterrupted runs as the reference of stopped, damaged, killed and resumed runs, compared byte for byte
-(performance.json excepted, plan section 2.2 item 13).
+recording stand-ins for the estimators and the bound; the fits computed directly, trial by trial; a fit
+whose result drifts with the calls before it, as SciPy's 'lm' solver did; planted anomalies for the data
+checks; and uninterrupted runs as the reference of stopped, damaged, killed and resumed runs, compared byte
+for byte (performance.json excepted, plan section 2.2 item 13).
 """
 
 import json
@@ -28,12 +29,14 @@ SRC = Path(__file__).resolve().parents[1] / "src"
 # Three cheap cells of both studies, for the real runs below.
 SMALL = ("s1_c02_one_k020_snr+00", "s1_c02_two06.4_k020_snr+00", "s2_all_x1.0_one_snr+10")
 SMALL_ARGS = ["--trials", "2", "--cells", ",".join(SMALL)]
+# Their two calibration conditions; with 2 trials each has one fit task, which runs before the cells.
+SMALL_CONDITIONS = ("s1_none_x0.0", "s2_all_x1.0")
 # A command-line run whose measurement waits after every cell, so that it can be killed between two cells.
 SLOW_RUN = (
     "import sys, time\n"
     "from radar_sim import doa_diagnostic as dd\n"
-    "def slow(cell_id, settings):\n"
-    "    out = dd.measure_cell(cell_id, settings)\n"
+    "def slow(cell_id, settings, checkpoint=None):\n"
+    "    out = dd.measure_cell(cell_id, settings, checkpoint)\n"
     "    time.sleep(1.5)\n"
     "    return out\n"
     "sys.exit(dd.main(sys.argv[1:], measure=slow))\n"
@@ -84,12 +87,17 @@ def _all_keys(obj):
 def _counting(measured):
     """A measurement that records which cells it measured."""
 
-    def measure(cell_id, settings):
+    def measure(cell_id, settings, checkpoint=None):
         """The real measurement, recorded."""
         measured.append(cell_id)
-        return dd.measure_cell(cell_id, settings)
+        return dd.measure_cell(cell_id, settings, checkpoint)
 
     return measure
+
+
+def _task_files(folder, fits):
+    """The task files in a checkpoint folder: those of the fit tasks (fits=True) or of the cells (fits=False)."""
+    return [p for p in Path(folder).glob("*" + ck.TASK_SUFFIX) if p.name.startswith(dd.FIT_PREFIX) == fits]
 
 
 @pytest.fixture(scope="module")
@@ -275,6 +283,95 @@ def test_the_bound_prior_is_the_squared_scale_times_sigma1(monkeypatch):
     assert np.allclose(crb, ar.stochastic_crb(8, 0.5, inputs["angles"], 10.0, 1.0, 100) * np.degrees(1.0) ** 2)
 
 
+def test_fit_blocks_cover_every_trial_once_and_their_keys_name_them():
+    # Blocks of at most FIT_BLOCK trials, in order, covering every trial exactly once (also at the edges).
+    for trials in (1, 2, 49, 50, 51, 120, 1000):
+        blocks = dd.fit_blocks(trials)
+        covered = [t for first, last in blocks for t in range(first, last + 1)]
+        assert covered == list(range(trials)), trials
+        assert all(1 <= last - first + 1 <= dd.FIT_BLOCK for first, last in blocks), trials
+    # The full run: 20 blocks of 50 trials for each of the 17 conditions (Study 1 once, Study 2 sixteen times).
+    assert len(dd.fit_blocks(1000)) == 20 and dd.fit_blocks(1000)[-1] == (950, 999)
+    keys = dd.fit_task_keys(dd.catalog(), 1000)
+    assert len(keys) == 340 == len(set(keys)) and len(dd.CONDITION_CELLS) == 17
+    assert all(ck.KEY_PATTERN.fullmatch(k) for k in keys)
+    assert keys[0] == "fits_s1_none_x0.0_t0000-0049" and keys[-1] == "fits_s2_all_x2.0_t0950-0999"
+    # A key reads back as its condition and trials; text of no catalog condition is refused.
+    assert dd.parse_fit_key("fits_s2_all_x1.0_t0050-0099") == ("s2_all_x1.0", 50, 99)
+    for bad in ("fits_s2_all_x3.0_t0000-0049", "fits_s1_none_x0.0_t0000", "s2_all_x1.0_one_snr+10"):
+        with pytest.raises(ValueError):
+            dd.parse_fit_key(bad)
+    # No cell ID looks like a fit-task key, so the two steps of a run cannot take each other's files.
+    assert not any(c.cell_id.startswith(dd.FIT_PREFIX) for c in dd.catalog())
+    # The condition of a fit task is fitted with the first cell of that condition in the catalog.
+    assert all(cell.condition == condition for condition, cell in dd.CONDITION_CELLS.items())
+
+
+def test_the_fits_of_a_trial_are_those_of_its_captures_in_every_cell_of_its_condition():
+    a, _ = dd.trial_fits(dd.CELLS_BY_ID["s2_all_x1.0_one_snr+00"], 3, dd.ROOT_SEED)
+    b, _ = dd.trial_fits(dd.CELLS_BY_ID["s2_all_x1.0_two12.8_snr+20"], 3, dd.ROOT_SEED)
+    # Same array and captures in every cell of a condition (common random numbers), so the same fits.
+    assert json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+    # Reference: both fits computed directly on the trial's captures.
+    inputs = dd.trial_inputs(dd.CELLS_BY_ID["s2_all_x1.0_one_snr+00"], 3, dd.ROOT_SEED)
+    truth = dd.cb.true_parameters(inputs["model"])
+    for name, fit in (("plain", dd.cb.fit_plain(inputs["cal"])), ("reg", dd.fit_regularized_d2(inputs["cal"]))):
+        record = a[name]
+        # The array rebuilt from the recorded parameters is the fitted array, bit for bit.
+        assert am.model_from_parameters(record["eta"], 8, 0.5) == fit.model, name
+        assert record["converged"] == int(fit.success) and record["nfev"] == fit.n_evaluations, name
+        assert record["condition"] == fit.report.condition_number, name
+        assert record["error"] == float(np.max(np.abs((np.array(fit.eta) - truth) / dd.PRIOR_STD))), name
+
+
+def test_each_trial_of_a_cell_gets_the_fits_of_its_own_trial(small_results):
+    cell_id = "s2_all_x1.0_one_snr+10"
+    tab = dd.cell_table(small_results[cell_id])
+    for trial in range(2):
+        # Reference: the trial's fits, computed directly.
+        records, _ = dd.trial_fits(dd.CELLS_BY_ID[cell_id], trial, dd.ROOT_SEED)
+        for prefix in ("plain", "reg"):
+            for part in ("converged", "nfev", "condition", "error"):
+                assert tab[f"{prefix}_{part}"][trial] == records[prefix][part], (trial, prefix, part)
+
+
+def test_the_repeat_check_flags_fits_that_depend_on_earlier_work(monkeypatch):
+    cell = dd.CELLS_BY_ID["s2_all_x1.0_one_snr+10"]
+    # The real fits repeat bit for bit.
+    assert dd.fit_block(cell, 0, 1, dd.ROOT_SEED)["repeatable"] == 1
+    real = dd.trial_fits
+    calls = []
+
+    def drifting(c, trial, seed):
+        """The real fits, with an evaluation count that grows with the calls before it (as 'lm' drifted)."""
+        records, seconds = real(c, trial, seed)
+        calls.append(trial)
+        records["plain"]["nfev"] += len(calls)
+        return records, seconds
+
+    monkeypatch.setattr(dd, "trial_fits", drifting)
+    assert dd.fit_block(cell, 0, 1, dd.ROOT_SEED)["repeatable"] == 0
+    # A cell measured with such fits records it in every trial, and only the check "Fits repeatable" fails.
+    tab = dd.cell_table(dd.measure_cell(cell.cell_id, {"trials": 2, "seed": dd.ROOT_SEED, "quick": False}))
+    assert np.all(tab["fits_repeatable"] == 0)
+    assert {c.name for c in dd.data_checks([cell], {cell.cell_id: tab}) if not c.passed} == {"Fits repeatable"}
+
+
+def test_a_fit_task_result_is_validated(small_results):
+    cell = dd.CELLS_BY_ID["s2_all_x1.0_one_snr+10"]
+    key = dd.fit_key(cell.condition, 0, 1)
+    value = json.loads(json.dumps(dd.fit_block(cell, 0, 1, dd.ROOT_SEED)))
+    assert dd.validate_task(key, value, 2) is None
+    # Another trial count (the block is not one of the run's), a missing trial, or a short parameter list.
+    assert dd.validate_task(key, value, 3) is not None
+    short = dict(value, rows=value["rows"][:1])
+    assert dd.validate_task(key, short, 2) is not None
+    value["rows"][1]["reg"]["eta"] = value["rows"][1]["reg"]["eta"][:-1]
+    assert dd.validate_task(key, value, 2) == "a fit record has the wrong number of parameters"
+    # A cell's key is checked as a cell.
+    assert dd.validate_task(SMALL[0], small_results[SMALL[0]], 2) is None
+
+
 def test_a_measured_cell_is_complete_and_passes_every_data_check(small_results):
     for cell_id, value in small_results.items():
         assert dd.validate_cell_result(cell_id, value, 2) is None
@@ -282,10 +379,11 @@ def test_a_measured_cell_is_complete_and_passes_every_data_check(small_results):
         json.dumps(value)
     tables = {k: dd.cell_table(v) for k, v in small_results.items()}
     assert [c.name for c in dd.data_checks(_cells(), tables) if not c.passed] == []
-    # Both fits' convergence is recorded for every trial.
+    # Both fits' convergence is recorded for every trial, and every fit task repeated its fits.
     for tab in tables.values():
         assert set(np.unique(tab["plain_converged"])) <= {0.0, 1.0}
         assert set(np.unique(tab["reg_converged"])) <= {0.0, 1.0}
+        assert np.all(tab["fits_repeatable"] == 1)
 
 
 def test_validation_refuses_incomplete_results(small_results):
@@ -310,6 +408,8 @@ def test_validation_refuses_incomplete_results(small_results):
         ("s1_c02_one_k020_snr+00", "crb_0", lambda v: np.nan * v, "No NaN"),
         # The evaluation count, not the condition number: at zero coupling that is huge, and adding 1 would not change it.
         ("s1_c02_one_k020_snr+00", "plain_nfev", lambda v: v + 1.0, "Common random numbers"),
+        # Fits from a fit task whose repeated fit differed.
+        ("s1_c02_one_k020_snr+00", "fits_repeatable", lambda v: 0 * v, "Fits repeatable"),
     ],
 )
 def test_the_data_checks_catch_planted_anomalies(small_results, cell_id, column, change, check):
@@ -319,22 +419,42 @@ def test_the_data_checks_catch_planted_anomalies(small_results, cell_id, column,
     assert check in failed
 
 
+def test_a_run_fits_each_condition_once_and_its_cells_read_those_fits(tmp_path, monkeypatch, inprocess_reference):
+    real = dd.trial_fits
+    calls = []
+
+    def counted(cell, trial, seed):
+        """The real fits, recorded by condition and trial."""
+        calls.append((cell.condition, trial))
+        return real(cell, trial, seed)
+
+    monkeypatch.setattr(dd, "trial_fits", counted)
+    dd.run_diagnostic(tmp_path / "r", _settings(), _cells(), progress=None, memory=False)
+    # Each trial of each condition once, then the block's first trial again (the repeat check); the cells fit nothing.
+    expected = []
+    for condition in SMALL_CONDITIONS:
+        expected += [(condition, 0), (condition, 1), (condition, 0)]
+    assert calls == expected
+    assert _repeatable(tmp_path / "r") == _repeatable(inprocess_reference)
+
+
 def test_a_stopped_run_resumes_to_byte_identical_outputs(tmp_path, inprocess_reference):
     settings, cells = _settings(), _cells()
     started = []
 
-    def stop_at_second(cell_id, s):
+    def stop_at_second(cell_id, s, checkpoint=None):
         """The real measurement, stopped (as by Ctrl+C) when the second cell starts."""
         if started:
             raise KeyboardInterrupt
         started.append(cell_id)
-        return dd.measure_cell(cell_id, s)
+        return dd.measure_cell(cell_id, s, checkpoint)
 
     with pytest.raises(KeyboardInterrupt):
         dd.run_diagnostic(tmp_path / "b", settings, cells, measure=stop_at_second, progress=None, memory=False)
-    # One finished cell is kept; no output exists yet.
+    # Both fit tasks and one finished cell are kept; no output exists yet.
     assert not (tmp_path / "b").exists()
-    assert len(list((tmp_path / "b.checkpoint").glob("*" + ck.TASK_SUFFIX))) == 1
+    assert len(_task_files(tmp_path / "b.checkpoint", fits=True)) == len(SMALL_CONDITIONS)
+    assert len(_task_files(tmp_path / "b.checkpoint", fits=False)) == 1
     # Without resume the stopped run is refused, so its finished cells are never discarded by mistake.
     with pytest.raises(FileExistsError, match="--resume"):
         dd.run_diagnostic(tmp_path / "b", settings, cells, progress=None, memory=False)
@@ -343,10 +463,40 @@ def test_a_stopped_run_resumes_to_byte_identical_outputs(tmp_path, inprocess_ref
         dd.run_diagnostic(tmp_path / "b", _settings(trials=3), cells, resume=True, progress=None, memory=False)
     measured, lines = [], []
     dd.run_diagnostic(tmp_path / "b", settings, cells, resume=True, measure=_counting(measured), progress=lines.append, memory=False)
-    # Only the missing cells ran, the checkpoint is gone, and the outputs equal the uninterrupted run's.
+    # Nothing is fitted again, only the missing cells ran, the checkpoint is gone, and the outputs equal the uninterrupted run's.
     assert measured == [c.cell_id for c in cells[1:]]
-    assert lines[0] == "resuming: 1 of 3 tasks were finished earlier, 2 to go"
+    assert lines[:2] == ["resuming: 2 of 2 tasks were finished earlier, 0 to go", "resuming: 1 of 3 tasks were finished earlier, 2 to go"]
     assert not (tmp_path / "b.checkpoint").exists()
+    assert _repeatable(tmp_path / "b") == _repeatable(inprocess_reference)
+
+
+def test_a_damaged_fit_task_file_is_fitted_again(tmp_path, monkeypatch, inprocess_reference):
+    settings, cells = _settings(), _cells()
+
+    def stop_at_first(cell_id, s, checkpoint=None):
+        """Stops the run (as by Ctrl+C) when the first cell starts, after every fit task."""
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        dd.run_diagnostic(tmp_path / "b", settings, cells, measure=stop_at_first, progress=None, memory=False)
+    # Cut the fit task of the Study 2 condition in half, as a disk error might.
+    path = tmp_path / "b.checkpoint" / (dd.fit_key("s2_all_x1.0", 0, 1) + ck.TASK_SUFFIX)
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text[: len(text) // 2], encoding="utf-8")
+    real = dd.trial_fits
+    calls = []
+
+    def counted(cell, trial, seed):
+        """The real fits, recorded by condition and trial."""
+        calls.append((cell.condition, trial))
+        return real(cell, trial, seed)
+
+    monkeypatch.setattr(dd, "trial_fits", counted)
+    lines = []
+    dd.run_diagnostic(tmp_path / "b", settings, cells, resume=True, progress=lines.append, memory=False)
+    # It is reported and fitted again, alone, with the same result.
+    assert any(line.startswith(f"damaged task file {path.name}") for line in lines)
+    assert calls == [("s2_all_x1.0", 0), ("s2_all_x1.0", 1), ("s2_all_x1.0", 0)]
     assert _repeatable(tmp_path / "b") == _repeatable(inprocess_reference)
 
 
@@ -354,12 +504,12 @@ def test_a_damaged_task_file_is_measured_again(tmp_path, inprocess_reference):
     settings, cells = _settings(), _cells()
     started = []
 
-    def stop_at_third(cell_id, s):
+    def stop_at_third(cell_id, s, checkpoint=None):
         """The real measurement, stopped when the third cell starts."""
         if len(started) == 2:
             raise KeyboardInterrupt
         started.append(cell_id)
-        return dd.measure_cell(cell_id, s)
+        return dd.measure_cell(cell_id, s, checkpoint)
 
     with pytest.raises(KeyboardInterrupt):
         dd.run_diagnostic(tmp_path / "b", settings, cells, measure=stop_at_third, progress=None, memory=False)
@@ -402,8 +552,11 @@ def test_main_writes_the_outputs_and_a_manifest_without_timestamps_or_paths(tmp_
     chosen = (SMALL[0], SMALL[2])
     assert dd.main(["--output", str(out), "--trials", "2", "--cells", ",".join(chosen), "--workers", "1"]) == 0
     printed = capsys.readouterr().out
-    # One progress line per cell with the count; the data checks pass.
-    assert "[1/2]" in printed and "[2/2]" in printed and "Data checks: all passed" in printed
+    # One progress line per fit task, then one per cell, with the count; the data checks pass.
+    assert printed.startswith("2 fit tasks, then 2 cells x 2 trials, 1 workers")
+    assert f"[1/2] {dd.fit_key('s1_none_x0.0', 0, 1)}: converged" in printed and ", repeatable (" in printed
+    assert f"[1/2] {chosen[0]}: outliers" in printed and f"[2/2] {chosen[1]}: outliers" in printed
+    assert "Data checks: all passed" in printed
     names = sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
     assert names == sorted(["manifest.json", "report.md", "performance.json"] + [f"cells/{c}.csv" for c in chosen])
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
@@ -413,15 +566,26 @@ def test_main_writes_the_outputs_and_a_manifest_without_timestamps_or_paths(tmp_
     assert not any(word in key.lower() for key in _all_keys(manifest) for word in ("time", "date"))
     assert manifest["command"] == f"python -m radar_sim.doa_diagnostic --trials 2 --cells {','.join(chosen)}"
     assert re.fullmatch(r"[0-9a-f]{64}", manifest["source_digest"])
+    # The solver of both fits and the trials per fit task are recorded.
+    assert manifest["calibration"]["solver"] == "trf" and manifest["calibration"]["fit_task_trials"] == 50
     report = (out / "report.md").read_text(encoding="utf-8")
     # The data checks come first.
     assert report.index("## Data checks") < report.index("## Calibration fits") < report.index("## Study 1")
+    # Every row of the data-check table has three cells: the pipes in a limit such as "|c| <= w" are escaped.
+    table = report.split("## Data checks\n\n", 1)[1].split("\n\n", 1)[0].splitlines()
+    assert len(table) == 2 + len(dd.CELL_CHECKS) + 1
+    assert all(len(re.findall(r"(?<!\\)\|", line)) == 4 for line in table)
+    assert "| Angles | \\|c\\| <= w;" in report
     # Run times and memory go to performance.json only.
     perf = json.loads((out / "performance.json").read_text(encoding="utf-8"))
     assert set(perf["memory_peak_kib"]) == set(dd.MEMORY_CELLS)
     assert all(v > 0 for peaks in perf["memory_peak_kib"].values() for v in peaks.values())
     assert set(perf["seconds_per_trial"]) == set(chosen)
     assert set(perf["seconds_per_trial"][chosen[0]]) == set(dd.TIMED_PARTS)
+    # The fits are timed once per condition, not in the cells.
+    assert set(perf["fit_seconds_per_trial"]) == set(SMALL_CONDITIONS)
+    assert all(set(parts) == set(dd.FIT_TIMED_PARTS) for parts in perf["fit_seconds_per_trial"].values())
+    assert not set(dd.FIT_TIMED_PARTS) & set(dd.TIMED_PARTS)
 
 
 def test_the_number_of_workers_does_not_change_the_results(tmp_path, cli_reference):
@@ -438,8 +602,9 @@ def test_a_killed_run_resumes_to_the_outputs_of_an_uninterrupted_run(tmp_path, c
     checkpoint = tmp_path / "killed.checkpoint"
     deadline = time.monotonic() + 300
     try:
-        # Wait for the first finished cell, then kill the process without warning (as a crash or a reboot would).
-        while not list(checkpoint.glob("*" + ck.TASK_SUFFIX)):
+        # Wait for the first finished cell (the fit tasks come first), then kill the process without warning
+        # (as a crash or a reboot would).
+        while not _task_files(checkpoint, fits=False):
             assert proc.poll() is None, "the run ended before its first cell was saved"
             assert time.monotonic() < deadline, "no cell was saved in time"
             time.sleep(0.05)
@@ -447,11 +612,13 @@ def test_a_killed_run_resumes_to_the_outputs_of_an_uninterrupted_run(tmp_path, c
         proc.kill()
         proc.wait(timeout=60)
     assert not out.exists()
-    done = len(list(checkpoint.glob("*" + ck.TASK_SUFFIX)))
+    done = len(_task_files(checkpoint, fits=False))
     assert 1 <= done < len(SMALL)
-    # The same command with --resume measures only the missing cells.
+    assert len(_task_files(checkpoint, fits=True)) == len(SMALL_CONDITIONS)
+    # The same command with --resume fits nothing again and measures only the missing cells.
     result = _cli([*args, "--resume"])
     assert result.returncode == 0, result.stdout + result.stderr
+    assert "resuming: 2 of 2 tasks were finished earlier, 0 to go" in result.stdout
     assert f"resuming: {done} of {len(SMALL)} tasks were finished earlier" in result.stdout
     assert not checkpoint.exists()
     assert _repeatable(out) == _repeatable(cli_reference)

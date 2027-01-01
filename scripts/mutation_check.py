@@ -5,6 +5,9 @@
 Each mutation edits one line of one module, runs the relevant test files, and restores the file. A
 mutation that no test catches ("SURVIVED") means a behaviour is not pinned down yet. Extend the list
 when you add code.
+
+Files are read and restored as bytes, so a module comes back byte for byte, line ends included. A target
+with a line break matches a module with either line end (LF or CRLF). The tests' output is read as UTF-8.
 """
 
 from __future__ import annotations
@@ -129,6 +132,17 @@ MUTATIONS = [
     ("doa_analysis: gate lower limit 1.19 instead of 1.2", S + "doa_analysis.py", "GATE_RMSE_LOWER = 1.2", "GATE_RMSE_LOWER = 1.19", ["doa_analysis"]),
     ("doa_analysis: gate outlier difference 4 points instead of 5", S + "doa_analysis.py", "GATE_RATE_DIFFERENCE = 0.05", "GATE_RATE_DIFFERENCE = 0.04", ["doa_analysis"]),
     ("doa_analysis: the gate is read although a data check failed", S + "doa_analysis.py", "    if not all(check.passed for check in checks):\n", "    if False:\n", ["doa_analysis"]),
+    # Track D stage D2, benchmark d2-v2: the solver, the two-step run, the shared fits and their repeat check.
+    ("calibration: the Levenberg-Marquardt solver, whose plain fits were not repeatable", S + "calibration.py", 'SOLVER_METHOD = "trf"', 'SOLVER_METHOD = "lm"', ["calibration"]),
+    ("checkpoint: a step takes the other steps' finished tasks for foreign ones", S + "checkpoint.py", "unknown = sorted(set(loaded) - own - other)", "unknown = sorted(set(loaded) - own)", ["checkpoint"]),
+    ("checkpoint: read skips the validation", S + "checkpoint.py", 'problem = None if validate is None else validate(key, record["value"])', "problem = None", ["checkpoint"]),
+    ("checkpoint: read accepts a task of another fingerprint", S + "checkpoint.py", 'if record["fingerprint"] != self.digest:\n            raise ValueError(f"{path} belongs to other settings")', 'if False:\n            raise ValueError(f"{path} belongs to other settings")', ["checkpoint"]),
+    ("doa_diagnostic: fit blocks overlap by one trial", S + "doa_diagnostic.py", "min(first + FIT_BLOCK, trials) - 1)", "min(first + FIT_BLOCK, trials))", ["doa_diagnostic"]),
+    ("doa_diagnostic: the repeat check always passes", S + "doa_diagnostic.py", "repeatable = int(same)", "repeatable = 1", ["doa_diagnostic"]),
+    ("doa_diagnostic: every trial of a cell gets the first trial's fits", S + "doa_diagnostic.py", "run_trial(cell, trial, s.seed, fits[trial])", "run_trial(cell, trial, s.seed, fits[0])", ["doa_diagnostic"]),
+    ("doa_diagnostic: cells fit again instead of reading the shared fits", S + "doa_diagnostic.py", "if checkpoint is not None:", "if False:", ["doa_diagnostic"]),
+    ("doa_diagnostic: the check 'Fits repeatable' ignores the flag", S + "doa_diagnostic.py", 'bad = int(np.sum(tab["fits_repeatable"] != 1))', "bad = 0", ["doa_diagnostic"]),
+    ("doa_diagnostic: a pipe in a limit splits its table cell", S + "doa_diagnostic.py", r'return text.replace("|", "\\|")', "return text", ["doa_diagnostic", "doa_analysis"]),
 ]
 
 
@@ -140,19 +154,36 @@ def clear_bytecode() -> None:
 
 def tests_fail(fragments) -> bool:
     files = sorted(str(p) for frag in fragments for p in (ROOT / "tests").glob(f"test_*{frag}*.py"))
-    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    # The tests write UTF-8 (pytest prints characters such as a plus-minus sign), and their output is read as
+    # UTF-8, so no reader thread fails on a byte of another code page. Only the exit code decides the verdict.
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONIOENCODING": "utf-8"}
     try:
-        result = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *files], cwd=ROOT, capture_output=True, text=True, env=env, timeout=TIMEOUT_S)
+        result = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *files], cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace", env=env, timeout=TIMEOUT_S)
     except subprocess.TimeoutExpired:
         return True  # a mutation that makes the tests hang is noticed (by the timeout) as surely as one that fails them
     return result.returncode != 0
+
+
+def mutated_text(original: str, old: str, new: str):
+    """original with the first occurrence of old replaced by new, or None if old does not occur.
+
+    A target with a line break is tried with LF line ends first, then with CRLF (a module checked out on
+    Windows), and the new text gets the same line ends; every other character stays as it was.
+    """
+    for ending in ("\n", "\r\n"):
+        # The target and its replacement written with this line end.
+        old_here = old.replace("\n", ending)
+        if old_here in original:
+            return original.replace(old_here, new.replace("\n", ending), 1)
+    return None
 
 
 def restore_leftovers() -> None:
     """Undo an interrupted run: a ``*.mutation-backup`` file next to a module means the module may still be mutated."""
     for backup in ROOT.rglob("*.mutation-backup"):
         target = backup.with_name(backup.name[: -len(".mutation-backup")])
-        target.write_text(backup.read_text())
+        # Bytes, so the module comes back exactly as it was.
+        target.write_bytes(backup.read_bytes())
         backup.unlink()
         print(f"restored {target.relative_to(ROOT)} from an interrupted run")
 
@@ -162,18 +193,20 @@ def main() -> int:
     survivors = []
     for description, rel, old, new, fragments in MUTATIONS:
         path = ROOT / rel
-        original = path.read_text()
-        if old not in original:
+        # The module's exact bytes, restored after the tests; its text is UTF-8 (src/ is ASCII).
+        original_bytes = path.read_bytes()
+        mutated = mutated_text(original_bytes.decode("utf-8"), old, new)
+        if mutated is None:
             print(f"SKIPPED  {description}: target text not found (code changed?)")
             continue
         backup = path.with_name(path.name + ".mutation-backup")
-        backup.write_text(original)  # survives a kill; restore_leftovers() uses it on the next start
+        backup.write_bytes(original_bytes)  # survives a kill; restore_leftovers() uses it on the next start
         clear_bytecode()
-        path.write_text(original.replace(old, new, 1))
+        path.write_bytes(mutated.encode("utf-8"))
         try:
             caught = tests_fail(fragments)
         finally:
-            path.write_text(original)
+            path.write_bytes(original_bytes)
             backup.unlink()
             clear_bytecode()
         print(f"{'CAUGHT  ' if caught else 'SURVIVED'} {description}")

@@ -36,6 +36,9 @@ CALIBRATION_SNR_DB = 20.0
 CALIBRATION_SNAPSHOTS = 100
 # Relative singular values below this are reported as null directions (plan section 4.6).
 NULL_THRESHOLD = 1e-8
+# SciPy's least-squares method for both fits: trust-region reflective, repeatable bit for bit (see
+# weighted_least_squares). The D2 manifest records it.
+SOLVER_METHOD = "trf"
 
 
 @dataclass(frozen=True, eq=False)
@@ -223,7 +226,10 @@ def weighted_least_squares(residual, n_params: int, x0=None, prior_cov=None, x_s
     """Minimize ||f(x)||^2 + (1/2) x^T C^-1 x (the prior term only when prior_cov C is given).
 
     The prior enters as extra residual rows L^-1 x / sqrt(2), where C = L L^T, so the whole objective is a sum
-    of squares for scipy's Levenberg-Marquardt solver.
+    of squares for scipy's least-squares solver. The solver is the trust-region reflective method ('trf').
+    SciPy's Levenberg-Marquardt ('lm', MINPACK) was used until 2026-12-31: on the nearly singular plain fit it
+    gave results that depended on the process's earlier work (a 65- or 67-evaluation path from the same
+    inputs), which broke repeatable runs. 'trf' gave the same bits in every repetition tested.
 
     Parameters
     ----------
@@ -259,7 +265,8 @@ def weighted_least_squares(residual, n_params: int, x0=None, prior_cov=None, x_s
         _, j = residual(x)
         return j if lin is None else np.vstack([j, lin])
 
-    sol = optimize.least_squares(fun, x0, jac=jac, method="lm", x_scale=1.0 if x_scale is None else x_scale, xtol=1e-14, ftol=1e-14, gtol=1e-14, max_nfev=2000)
+    # Trust-region reflective solver: repeatable bit for bit (see the docstring), with tight tolerances and at most 2000 evaluations.
+    sol = optimize.least_squares(fun, x0, jac=jac, method=SOLVER_METHOD, x_scale=1.0 if x_scale is None else x_scale, xtol=1e-14, ftol=1e-14, gtol=1e-14, max_nfev=2000)
     # The objective as defined above (least_squares reports half of it).
     return sol.x, float(np.sum(sol.fun**2)), int(sol.nfev), bool(sol.success)
 

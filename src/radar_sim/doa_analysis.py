@@ -1,6 +1,6 @@
 """Stage D2 analysis tool: metrics, intervals and the gate from finished diagnostic runs (plan sections 5.7, 5.10, 6).
 
-    python -m radar_sim.doa_analysis data/track_d/d2-v1
+    python -m radar_sim.doa_analysis data/track_d/d2-v2
     python -m radar_sim.doa_analysis RUN_A RUN_B --output C:/scratch/d2-analysis
 
 It measures nothing. It reads run folders written by ``python -m radar_sim.doa_diagnostic``
@@ -30,8 +30,8 @@ import numpy as np
 from . import doa_diagnostic as dd
 from . import doa_metrics as dm
 
-# Version of this analysis, recorded in analysis.json.
-ANALYSIS_VERSION = "d2-analysis-v1"
+# Version of this analysis, recorded in analysis.json (v2: reads d2-v2 runs, whose fits are timed per condition).
+ANALYSIS_VERSION = "d2-analysis-v2"
 # The tool's module name, as in its command line.
 TOOL = "radar_sim.doa_analysis"
 # The two files this tool writes, and the only ones.
@@ -454,6 +454,8 @@ def performance_summary(runs) -> list:
                 for part, seconds in parts.items():
                     by_study.setdefault(study, {}).setdefault(part, []).append(seconds)
             entry["seconds_per_trial"] = {s: {p: float(np.mean(v)) for p, v in parts.items()} for s, parts in by_study.items()}
+            # The fits run once per condition (fit tasks), so their times are kept per condition.
+            entry["fit_seconds_per_trial"] = perf.get("fit_seconds_per_trial", {})
             entry["workers"] = perf["workers"]
             entry["memory_peak_kib"] = perf["memory_peak_kib"]
             entry["estimate_full_run"] = perf["estimate_full_run"]
@@ -529,7 +531,8 @@ def _section_checks(analysis: dict) -> list:
     lines = ["## Data checks (recomputed from the per-trial results)", "", "| Check | Limit | Result |", "|---|---|---|"]
     for check in analysis["data_checks"]:
         result = "pass" if check["passed"] else f"**FAIL** in {len(check['failures'])} cells"
-        lines.append(f"| {check['name']} | {check['limit']} | {result} |")
+        # The limit's pipe characters escaped, so the table keeps its three columns.
+        lines.append(f"| {check['name']} | {dd.table_cell(check['limit'])} | {result} |")
     return lines + [""]
 
 
@@ -647,6 +650,13 @@ def _section_performance(analysis: dict) -> list:
         for study, by_part in entry["seconds_per_trial"].items():
             # Milliseconds per trial read more easily.
             lines.append(f"| {study} | " + " | ".join(_fmt(1000.0 * by_part.get(p, math.nan), 1) for p in parts) + " |")
+        lines += ["", "Milliseconds per trial of a cell. The fits, once per condition:", ""]
+        # One row per condition: both fits' milliseconds per trial.
+        fit_parts = list(dd.FIT_TIMED_PARTS)
+        lines.append("| Condition | " + " | ".join(fit_parts) + " |")
+        lines.append("|---|" + "---|" * len(fit_parts))
+        for condition, by_part in entry["fit_seconds_per_trial"].items():
+            lines.append(f"| {condition} | " + " | ".join(_fmt(1000.0 * by_part.get(p, math.nan), 1) for p in fit_parts) + " |")
         lines += ["", "Milliseconds per trial. Peak memory (KiB) of the memory pass:", ""]
         for cell_id, peaks in entry["memory_peak_kib"].items():
             lines.append(f"- {cell_id}: " + ", ".join(f"{p} {v:.0f}" for p, v in peaks.items()))

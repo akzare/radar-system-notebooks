@@ -35,13 +35,14 @@ A radar simulator is only worth presenting if you can say *why* its numbers dese
 | Calibration (plain and regularized fit) | central differences; the known errors; the first-order null direction; the singular value decomposition; a linear-Gaussian closed form; Monte Carlo | residual Jacobian matches central differences; captures have the stated angles and 20 dB SNR; E‖v̂ − v‖² after phase alignment within 4 % of 7 s² over 2000 captures; with every coupling amplitude 0.178 the plain fit recovers all 35 errors to 1e-6 prior standard deviations from noise-free data; at zero coupling without position errors the stated null direction maps below 1e-8 and is listed; with position errors exactly one relative singular value is below 1e-8, the listed direction maps below 1e-8 and the stated one above 1e-3; the regularized solver equals the closed-form posterior mean to 1e-8 | `tests/test_calibration.py` |
 | Calibration-limited bound | Fisher terms from numerical derivatives of every covariance; `stochastic_crb` for the true array | equal to 1e-5; with 10¹⁰ calibration snapshots the bound equals the known-array bound within 0.1 % (element-0 errors present); never below it | `test_calibration.py` |
 
-## 1a · Stage D2 checks (Track D; written 2026-12-31, not yet run)
+## 1a · Stage D2 checks (Track D, benchmark `d2-v2`; run 2026-12-31)
 
-These tests exist; their results are recorded here once they have run.
+On 2026-12-31, on the 8-thread Windows laptop (Python 3.12.9, NumPy 2.4.4, SciPy 1.17.1), the D2 and calibration test files gave 112 passed (`ML_RADAR_COMMANDS.md` §4, Step 1), and the full suite 260 passed in 13 minutes.
 
 | Claim | Independent reference | What the test asserts | Where |
 |---|---|---|---|
 | Checkpoint folder rules | the file system after each step | an existing checkpoint is refused without `--resume`; `--resume` needs the same fingerprint; a folder without a readable fingerprint is refused | `tests/test_checkpoint.py` |
+| A run in two steps | two task lists in one checkpoint | each step loads only its own tasks and leaves the other's alone; without `other_keys` the other step's files are foreign; a key of both steps is refused; `read` returns one task and refuses a missing, foreign, copied or incomplete one, renaming nothing | `test_checkpoint.py` |
 | Atomic task files | a disk that fails during the sync | the old file stays complete; no `.tmp` is taken for a task; floats, NaN and infinity read back exactly | `test_checkpoint.py` |
 | Damaged task files | cut, foreign, invalid and moved files | each is renamed `.damaged`, reported, and its task runs again | `test_checkpoint.py` |
 | Progress line | a fake clock | the count and the time left, exactly | `test_checkpoint.py` |
@@ -50,15 +51,19 @@ These tests exist; their results are recorded here once they have run.
 | Common random numbers | two cells of a study | the same u and calibration captures; error draws scaled exactly (scale 2 = 4 × scale 0.5) | `test_doa_diagnostic.py` |
 | Method inputs | recording stand-ins for the estimators | each method gets its array model (ideal, plain, regularized, true) and the sample covariance; MUSIC 2 the forward-backward average | `test_doa_diagnostic.py` |
 | Bounds | a recording stand-in | prior s² Σ₁; at scale 0 the calibration-limited bound equals the Cramér-Rao bound | `test_doa_diagnostic.py` |
+| Shared fits | both fits computed directly on the trial's captures | a trial's fit records are equal in two cells of a condition; the array rebuilt from the recorded parameters equals the fitted array bit for bit; each trial of a cell gets its own trial's fits; a run fits each trial of each condition once (plus the repeat) and its cells fit nothing | `test_doa_diagnostic.py` |
+| Fit blocks | the trial range | blocks of at most 50 cover every trial exactly once (1 to 1,000 trials); 340 keys for the full run; foreign keys refused | `test_doa_diagnostic.py` |
+| Repeat check | a fit whose evaluation count grows with the calls before it, as `lm` drifted | the block's repeat flag becomes 0, every trial of the cell records it, and only "Fits repeatable" fails | `test_doa_diagnostic.py` |
+| Solver | a recording stand-in for SciPy's `least_squares` | both fits call it with method `trf` (the drift of `lm` is too rare for a run to catch reliably, so the choice is pinned) | `test_calibration.py` |
 | Data checks | planted anomalies in real cell tables | each check fails on its anomaly and passes on real data | `test_doa_diagnostic.py` |
-| Stop, kill and resume | an uninterrupted run | a stopped run, a killed run, a run with a damaged task file and a run on two workers give byte-identical files (except `performance.json`) | `test_doa_diagnostic.py` |
+| Stop, kill and resume | an uninterrupted run | a stopped run, a killed run, a run with a damaged cell file, a run with a damaged fit file and a run on two workers give byte-identical files (except `performance.json`) | `test_doa_diagnostic.py` |
 | Metrics | a brute-force scan with SciPy's quantile (Wilson); all permutations (matching); hand-made tables (threshold); per-resample recomputation (bootstrap) | equal | `tests/test_doa_metrics.py` |
 | Analysis and gate | a synthetic run with closed-form metrics; the gate's limits | RMSE ratio exactly 2 with interval [2, 2]; planted outliers with their Wilson interval; the limits 1.5, 1.2 and 0.05 hold exactly at their edges; no gate on a partial, quick or other-seed run or on a failed data check; merged runs equal one run | `tests/test_doa_analysis.py` |
 | Figures | a synthetic `analysis.json` | each line reads the right cells; four valid PNG files; never overwritten | `tests/test_doa_figures.py` |
 
 ## 2 · Mutation checks
 
-A passing test suite proves little if the tests cannot fail. `python scripts/mutation_check.py` plants 100 deliberate bugs, one at a time (noise quadratic in bandwidth, a range exponent of 1/2, the original time-reversed matched filter, the original extra division by c in the Doppler phase, the original CFAR exponent, a mirrored array response, a wrong noise subspace, a missing factor of 2 in the bound, a wrong Brennan rule, a flipped Chan sign, and others) and checks that the tests notice. **71 have been run, and all 71 are caught**: the 50 of version 0.3.0 and the 21 that stage D1 of Track D adds (array model, the model argument, B4 and B5, maximum likelihood, calibration and the bound). The D1 result was measured on 2026-12-31 on Linux with Python 3.13: 71 of 71 caught, the D1 tests 54 of 54 and the full suite 161 of 161. Stage D2 adds 29 (checkpoint and resume, the diagnostic's scene, methods, bounds, data checks and publishing, the metrics, and the gate); they have not run yet. Three survived their first round and each led to a new test: the vital-sign peak interpolation sign (hidden by a very fine FFT grid; now tested on a coarse grid) the RLS forgetting factor (only the λ = 1 case was tested; now compared with exponentially weighted least squares), and the motion-search step sizes (now pinned to the residual-phase condition).
+A passing test suite proves little if the tests cannot fail. `python scripts/mutation_check.py` plants 110 deliberate bugs, one at a time (noise quadratic in bandwidth, a range exponent of 1/2, the original time-reversed matched filter, the original extra division by c in the Doppler phase, the original CFAR exponent, a mirrored array response, a wrong noise subspace, a missing factor of 2 in the bound, a wrong Brennan rule, a flipped Chan sign, and others) and checks that the tests notice. **All 110 are caught**: the 50 of version 0.3.0, the 21 that stage D1 of Track D adds (array model, the model argument, B4 and B5, maximum likelihood, calibration and the bound), and the 39 of stage D2 (checkpoint and resume, the diagnostic's scene, methods, bounds, shared fits, data checks and publishing, the metrics, and the gate). The D1 result was measured on 2026-12-31 on Linux with Python 3.13: 71 of 71 caught, the D1 tests 54 of 54 and the full suite 161 of 161. The D2 result was measured on 2026-12-31 on the Windows laptop with Python 3.12.9. First, with benchmark `d2-v1`, 100 of 100 were caught. Then, with `d2-v2`, 110 of 110 were caught in 22 minutes; the 10 new bugs cover the solver, the shared fits, the repeat check, `Checkpoint.read` and pipes in table cells. After that check, every module was byte-identical to its state before the check. Three survived their first round and each led to a new test: the vital-sign peak interpolation sign (hidden by a very fine FFT grid; now tested on a coarse grid) the RLS forgetting factor (only the λ = 1 case was tested; now compared with exponentially weighted least squares), and the motion-search step sizes (now pinned to the residual-phase condition).
 
 ## 3 · Defects found in the original notebooks
 
@@ -121,6 +126,25 @@ These were caught by tests or while building the notebooks, which is the process
 The condition number grows roughly as the inverse of the coupling amplitude, as the planning probe found, and the fit is singular without coupling. The singular directions are those of plan section 4.6: tested in `test_calibration.py` for zero coupling with and without position errors.
 
 A second, independent implementation of the calibration-limited bound, written and run outside this repository on 2026-12-31, agrees with `calibration_limited_crb` to 3e-5.
+
+These condition numbers are those of the data Jacobian at the true errors, so they do not depend on the solver of the fit. The probe's column "plain fit: largest error" does, in the singular rows: the fit's position along the null direction is arbitrary there. That column was not recorded above. After the solver change of §5b, `scripts/d1_identifiability.py --quick` ran without error.
+
+## 5b · The D2 quick run and the calibration solver (Track D, D2, 2026-12-31)
+
+The first quick run (`d2-v1`, `data\track_d\d2-v1-quick`, kept as it is) failed its data check "Common random numbers". The regularized fit's columns were identical in all 12 Study 1 cells, but the plain fit's columns took 4 different versions, although every cell fits the same captures. Probes, each a few seconds, found the cause:
+
+| Probe | Finding |
+|---|---|
+| The plain fit of Study 1, trial 2, five times in one process | 65 evaluations the first time, 67 every later time (condition numbers 1756.550489… and 1756.550565…) |
+| The residual function's outputs along the two paths | identical at the first evaluations; the solver's next step differed. The fit's inputs and residual code are deterministic; SciPy's `lm` (MINPACK) is not, here |
+| `scipy.optimize.leastsq` (the same MINPACK code) | the same behavior; a small rank-deficient test problem was deterministic |
+| Two processes, five fits each, with unrelated memory use between them, 30 trials per solver | `lm`'s plain fit differed in 1 of 30 trials; `trf`'s in 0 of 30; the regularized fit with either solver in 0 of 30 |
+| `lm` in three fresh processes, the fit of trial 2 followed by a second fit | the result differed between the processes themselves (65 or 67 evaluations), and between the two fits in one of them; `trf` gave 49 evaluations in both fresh processes tried |
+| Convergence and time | in the quick run's trials both solvers reach the evaluation cap in the same trials; `trf` is about 30% slower (656 against 497 ms per plain fit in Study 1) |
+
+A likely mechanism, not proven: last-bit differences inside the compiled MINPACK code that depend on the process's memory layout, which the nearly singular plain fit (plan §4.6) amplifies along its null direction, while the well-conditioned regularized fit does not. `d2-v2` uses `trf`, fits each condition once, and checks in every fit task that the fit repeats bit for bit (plan §5.10, the change of 2026-12-31).
+
+The `d2-v2` quick run (`data\track_d\d2-v2-quick`, under a minute with 7 workers) passed every data check, including "Fits repeatable" in its 3 fit tasks, with exit code 0. Its files were byte-identical when it was run again with 1 and with 3 workers (`performance.json` excepted). Its estimate of the main run: about 19 CPU-hours (cells about 13, fits about 6), about 2.7 hours with 7 workers. With 1 or 3 workers the CPU time per trial was half as large (about 9.7 and 8.8 CPU-hours), because the laptop's 8 threads share fewer cores.
 
 ## 6 · What is not validated
 

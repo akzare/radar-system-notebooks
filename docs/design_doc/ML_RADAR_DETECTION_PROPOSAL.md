@@ -700,7 +700,7 @@ tool. Both are package modules (names proposed):
   5. the figures;
   6. a table of the output files.
 - **Data folders.** Every run writes to its own new folder under
-  `data\track_d\` (planned: `data\track_d\d2-v1\`).
+  `data\track_d\` (planned: `data\track_d\d2-v2\`).
   - The folder stays local and out of git; PR 2 adds `/data/` to
     `.gitignore`.
   - No folder is changed after its run, except that the analysis tool may
@@ -711,8 +711,9 @@ tool. Both are package modules (names proposed):
   Claude reruns the tool, it writes with `--output` to a scratch folder
   outside the repository, never into the recorded run.
 - **Long runs** (§2.2 item 13). The measurement tool keeps every finished
-  cell in `<output>.checkpoint/`; after a stop, the same command with
-  `--resume` measures only the missing cells, and the result is
+  task (a block of calibration fits, or a cell) in `<output>.checkpoint/`;
+  after a stop, the same command with `--resume` runs only the missing
+  tasks, and the result is
   byte-identical to an uninterrupted run, except for `performance.json`.
   The commands file gives the rules for running it.
 - **Calibration convergence.** Every trial records whether each of its two
@@ -724,7 +725,8 @@ tool. Both are package modules (names proposed):
 
 This section is the first commit of PR 2 (§5.2). You accepted the planning
 values of §8 items 5 to 11 and 14 on 2026-12-31. Everything below is fixed
-before any run. Benchmark version: **`d2-v1`**, recorded in every output.
+before any run. Benchmark version: **`d2-v2`**, recorded in every output
+(`d2-v1` until the change of 2026-12-31 at the end of this section).
 
 **Scene**
 
@@ -736,11 +738,12 @@ before any run. Benchmark version: **`d2-v1`**, recorded in every output.
 | Sources | Uncorrelated complex Gaussian signals; no coherent sources (§8 item 10) |
 | Center angle | c = w u with u uniform on [−1, 1]; w = 2° or 60° (§5.5, §5.6) |
 | Two sources | θ₁ = c − Δ/2 and θ₂ = c + Δ/2, with Δ = 6.4° or 12.8° |
-| Calibration | New calibration data in every trial of both studies, by the rule of §2.3. Both fits run in every trial. In Study 1 they fit a perfect array, so the calibrated methods pay only for calibration noise and, with the plain fit, for its null direction (§4.6) |
+| Calibration | New calibration data in every trial of both studies, by the rule of §2.3. Both fits run in every trial, once per condition (the change at the end of this section). In Study 1 they fit a perfect array, so the calibrated methods pay only for calibration noise and, with the plain fit, for its null direction (§4.6) |
 | Array errors (Study 2) | Drawn in every trial (§4.5) |
 
-**Cells.** One cell is one combination of the factors below; one task of the
-measurement tool is one cell.
+**Cells.** One cell is one combination of the factors below; one cell task
+of the measurement tool is one cell (the fit tasks come first, see the
+change at the end of this section).
 
 | Study | Factors | Cells |
 |---|---|---|
@@ -818,6 +821,8 @@ the error scale, and SE a standard error.
 | Identical inputs | Every method of every trial received the same sample covariance (a digest of it, compared in the trial) |
 | Study 1 oracle | The oracle's estimates equal those of method 3 exactly, because the true array is the ideal one |
 | Bounds | The calibration-limited bound is at least the Cramér-Rao bound (to 1e-9, relative), and equal to it at scale 0 |
+| Fits repeatable (added in `d2-v2`) | Each fit task fits its first trial a second time, after the other trials of its block; both results are bit-identical |
+| Common random numbers | c / w equal in every cell of a study (to 1e-12); the fit columns equal in every cell of a condition |
 
 **Outputs** of `python -m radar_sim.doa_diagnostic`, in the run folder:
 
@@ -828,10 +833,38 @@ the error scale, and SE a standard error.
 | `cells/<cell>.csv` | One row per trial: true angles, the estimates of all 8 methods, both bounds, both fits' convergence, condition number and error, the data-check quantities | Yes |
 | `performance.json` | Run times, peak memory, the commands and workers used | No: excluded from the byte-identical comparison |
 
-**Checkpoint and resume** (§2.2 item 13). One task is one cell (about a
-minute at 1,000 trials). The fingerprint is `manifest.json`. A damaged task
-file is renamed `.damaged`, reported, and measured again. The analysis tool
-reads the finished run folder only.
+**Checkpoint and resume** (§2.2 item 13). A run has two steps of tasks: fit
+tasks (50 trials of one condition each), then cells. The fingerprint is
+`manifest.json`. A damaged task file is renamed `.damaged`, reported, and
+its task runs again. The analysis tool reads the finished run folder only.
+
+**Change of 2026-12-31: benchmark `d2-v2`, before any full run.** The quick
+run of `d2-v1` failed its data check "Common random numbers" in the plain
+fit's columns: the plain fit differed between cells of one condition,
+although every cell fits the same captures.
+
+- **Cause.** SciPy's Levenberg-Marquardt solver (`lm`, MINPACK), on the
+  nearly singular plain fit (§4.6), gave results that depended on what the
+  process had computed before: the same inputs took a 65- or a 67-evaluation
+  path, in one process and between fresh processes. The regularized fit was
+  not affected. Probes are recorded in `docs/VALIDATION.md` §5b.
+- **Changes.** No setting above changes: scene, cells, streams, methods,
+  bounds, metrics, the limits of the existing data checks and the gate stay
+  as they are.
+  1. Both fits use SciPy's trust-region reflective solver (`trf`), with the
+     same tolerances and the same cap of 2,000 evaluations (D1's
+     `calibration` module). It repeated its results bit for bit in every
+     test.
+  2. The fits of a trial are computed once per calibration condition (study,
+     error set, scale), in checkpointed fit tasks of 50 trials, before the
+     cells. Every cell reads its condition's fits. By common random numbers
+     these are the fits every cell would compute itself, and the run time
+     falls from about 97 CPU-hours (the `d2-v1` quick run's estimate) to the
+     estimate in `ML_RADAR_COMMANDS.md`.
+  3. A new data check, "Fits repeatable" (table above), recorded per trial in
+     the column `fits_repeatable`.
+- **Kept.** "Common random numbers" stays; with shared fits it now tests that
+  every cell read its own condition's fits.
 
 ## 6. Decision gate after D2
 

@@ -152,6 +152,22 @@ def test_regularized_least_squares_equals_the_closed_form_for_a_linear_problem()
     assert np.allclose(x0, np.linalg.lstsq(a, b, rcond=None)[0], rtol=1e-8, atol=1e-10)
 
 
+def test_the_fits_use_the_trust_region_solver(monkeypatch):
+    # SciPy's 'lm' gave plain fits that changed with the process's earlier work (CHANGELOG, d2-v2); a run cannot
+    # show that reliably, because 'lm' drifted only now and then, so the solver choice itself is pinned here.
+    real = cb.optimize.least_squares
+    seen = []
+
+    def recording(*args, **kwargs):
+        """least_squares, with its method recorded."""
+        seen.append(kwargs.get("method"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(cb.optimize, "least_squares", recording)
+    cb.weighted_least_squares(lambda x: (x - 1.0, np.eye(3)), 3)
+    assert seen == ["trf"]
+
+
 def test_regularized_fit_is_well_conditioned_at_zero_coupling():
     # The prior pins the null direction: the fit's whole objective is regular even where the data are singular.
     model = _model(12, gain=True, phase=True)

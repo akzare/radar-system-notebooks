@@ -12,6 +12,7 @@ and the gate is read (1,000 trials would make the synthetic runs slow).
 
 import json
 import math
+import re
 
 import numpy as np
 import pytest
@@ -92,6 +93,8 @@ def _fake_cell(cell):
             values[f"{fit}_nfev"] = 20 + t
             values[f"{fit}_condition"] = 50.0 + t
             values[f"{fit}_error"] = 0.1 * (t + 1)
+        # Every fit task repeated its fits bit for bit.
+        values["fits_repeatable"] = 1
         # No array errors: the calibration-limited bound is the Cramer-Rao bound.
         clb = CLB if cell.scale > 0 else CRB
         for j in range(dd.MAX_SOURCES):
@@ -260,6 +263,12 @@ def test_the_report_opens_with_the_gate(full_analysis):
     text = da.render_markdown(full_analysis)
     assert text.index("## Gate") < text.index("## Data checks") < text.index("## Study 1")
     assert "**Gate PASSES.**" in text
+    # Every row of the data-check table has three cells: the pipes in a limit such as "|c| <= w" are escaped.
+    table = text.split("## Data checks (recomputed from the per-trial results)\n\n", 1)[1].split("\n\n", 1)[0].splitlines()
+    assert len(table) == 2 + len(dd.CELL_CHECKS) + 1
+    assert all(len(re.findall(r"(?<!\\)\|", line)) == 4 for line in table)
+    # The fits' times get their own table, once per condition.
+    assert "The fits, once per condition:" in text
 
 
 def test_a_failed_data_check_keeps_the_gate_unread(tmp_path):
@@ -319,7 +328,7 @@ def test_a_run_of_another_benchmark_or_with_missing_rows_is_refused(tmp_path):
     manifest = json.loads((other / "manifest.json").read_text(encoding="utf-8"))
     manifest["benchmark_version"] = "d2-v0"
     (other / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-    with pytest.raises(ValueError, match="is not a d2-v1 run"):
+    with pytest.raises(ValueError, match="is not a d2-v2 run"):
         da.analyze([other])
 
 
