@@ -153,7 +153,10 @@ MUTATIONS = [
     ("waveforms: peak_sidelobe_db without its check for an empty sidelobe region (B6)", S + "waveforms.py", "if not mask.any():", "if False:", ["waveforms"]),
     ("doa: spectrum refinement returns an open window edge (C1)", S + "doa.py", "if not ((low_open and j == order[0]) or (high_open and j == order[-1])):", "if True:", ["doa"]),
     # Scoring another estimator on the recorded trials, the README's lead figure and the example estimator.
-    ("doa_score: a rebuilt trial that differs from the record is scored anyway", S + "doa_score.py", "            if not same:\n", "            if False:\n", ["doa_score"]),
+    ("doa_score: a rebuilt trial that differs from the record is scored anyway", S + "doa_score.py", "            if differences:\n", "            if False:\n", ["doa_score"]),
+    ("doa_score: no tolerance in the same-trial check, so rounding between machines is refused", S + "doa_score.py", "SAME_TRIAL_RTOL = 1e-9\n", "SAME_TRIAL_RTOL = 0.0\n", ["doa_score"]),
+    ("doa_score: the noise draw of a trial is not checked", S + "doa_score.py", '        ("noise_power_ratio", inputs["noise_ratio"], table["noise_power_ratio"][t]),\n', "", ["doa_score"]),
+    ("doa_score: the calibration draw of a trial is not checked", S + "doa_score.py", '        ("cal_snr_ratio", dd.calibration_snr_ratio(inputs["cal"], inputs["model"]), table["cal_snr_ratio"][t]),\n', "", ["doa_score"]),
     ("doa_score: outliers kept in the RMSE and the ratio to the bound", S + "doa_score.py", "    keep = ~flags\n", "    keep = flags | ~flags\n", ["doa_score"]),
     ("doa_score: more angles than sources accepted", S + "doa_score.py", "if angles.ndim != 1 or angles.size > n_sources:", "if angles.ndim != 1:", ["doa_score"]),
     ("doa_score: a reference of another benchmark is read", S + "doa_score.py", "    if version not in REFERENCE_VERSIONS:\n", "    if False:\n", ["doa_score"]),

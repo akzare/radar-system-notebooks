@@ -23,16 +23,16 @@ A simulated 8-element antenna array had small errors in each element's gain, pha
 git clone https://github.com/akzare/radar-system-notebooks.git
 cd radar-system-notebooks
 python -m pip install -e ".[dev,notebooks]"
-python examples/my_estimator.py --quick   # score an example estimator, a few seconds
+python examples/my_estimator.py --quick   # score an example estimator, under 10 seconds
 python -m pytest -q                       # unit tests and notebook execution
-python scripts/mutation_check.py          # plants 126 bugs and checks that the tests catch each one
+python scripts/mutation_check.py          # plants 129 bugs and checks that the tests catch each one
 ```
 
-The full benchmark (348 conditions, 2 to 3 hours with 6 workers) and its analysis are in [the commands](docs/design_doc/ML_RADAR_COMMANDS.md). The results above come from benchmark version `d2-v2`. The current code writes `d2-v3`, which changes only how Bartlett and MUSIC refine a peak; it has not been run.
+The full benchmark (348 conditions, 2 to 3 hours with 6 workers) and its analysis are in [the commands](docs/design_doc/ML_RADAR_COMMANDS.md). The results above come from benchmark `d2-v2`. The current code writes `d2-v3`, which changes only how Bartlett and MUSIC refine a peak; it has not been run.
 
 ## Test your own estimator
 
-Write a function of three arguments and score it on the recorded trials:
+Write a function of three arguments and score it:
 
 ```python
 from radar_sim import doa_score
@@ -47,9 +47,9 @@ def my_estimator(covariance, calibration, n_sources):
 print(doa_score.format_scores(doa_score.score_estimator(my_estimator)))
 ```
 
-It rebuilds the 6,000 trials behind the result above, checks each against the recorded run, and prints your estimator's RMS error, rate of lost sources and ratio to the best possible, beside calibrated maximum likelihood on the same trials. Your function never sees the true array or the true angles.
+It rebuilds the 6,000 trials behind the result above, checks each against the recorded run, and prints your estimator's RMS error, rate of lost sources and ratio to the best possible, beside calibrated maximum likelihood on the same trials. Results agree between machines up to rounding. Your function never sees the true array or the true angles.
 
-[`examples/my_estimator.py`](examples/my_estimator.py) does this in 20 seconds for MUSIC with a simple closed-form calibration of gain, phase and position. Its result for two sources at 20 dB:
+[`examples/my_estimator.py`](examples/my_estimator.py) does this in a minute for MUSIC with a simple closed-form calibration of gain, phase and position. Its result for two sources at 20 dB:
 
 | Two sources 12.8° apart, 20 dB | RMS error | Lost sources | Ratio to the best possible |
 |---|---|---|---|
@@ -77,7 +77,7 @@ Twelve executed notebooks teach the package `radar_sim`:
 | 11 | [The LMS beamformer](notebooks/11_lms_adaptive_beamforming.ipynb) | why the original did not converge; RLS |
 | 12 | [Range migration and motion compensation](notebooks/12_range_migration_and_motion_compensation.ipynb) | keystone, Radon-Fourier search, autofocus |
 
-The original notebooks are kept unchanged in [`legacy/`](legacy/). [What was wrong in them](docs/LIBRARY.md#what-was-wrong-in-the-original-notebooks) is listed with the fixes.
+The original notebooks are unchanged in [`legacy/`](legacy/). [What was wrong in them](docs/LIBRARY.md#what-was-wrong-in-the-original-notebooks) is listed with the fixes.
 
 ## Learn more
 

@@ -30,14 +30,16 @@
     "trial",
     "true_0",
     "true_1",
+    "signal_power_ratio",
+    "noise_power_ratio",
+    "cal_snr_ratio",
     "clb_0",
     "clb_1",
-    "input_digest",
     "ml_reg_found",
     "ml_reg_0",
     "ml_reg_1"
   ],
-  "score_version": "score-v1",
+  "score_version": "score-v2",
   "source": "cells/<cell_id>.csv of the recorded run; these columns copied as text",
   "source_commit": "360ea342ef3056321ead78c0bb653d49e0ffadbc",
   "tool": "radar_sim.doa_score"

@@ -1,7 +1,7 @@
 """A simple classical estimator, scored on the recorded benchmark trials beside calibrated maximum likelihood.
 
-    python examples/my_estimator.py            # all 1,000 trials of the six recorded conditions, under a minute
-    python examples/my_estimator.py --quick    # the first 100 trials of each, a few seconds
+    python examples/my_estimator.py            # all 1,000 trials of the six recorded conditions, about a minute
+    python examples/my_estimator.py --quick    # the first 100 trials of each, under 10 seconds
 
 The estimator fits each element's gain, phase and position error from the three calibration captures, in
 closed form, and then runs MUSIC with the fitted array. It ignores coupling and uses no prior, so its

@@ -1,8 +1,12 @@
 """Tests of radar_sim.doa_score: the same trials, the benchmark's metrics, and what reaches the estimator.
 
 References: a recomputation of every score with plain loops (no doa_metrics); method 5b's numbers in the
-recorded analysis of benchmark d2-v2, typed in from its analysis.json; tampered copies of the packaged
-extract; and a synthetic run folder for the extraction.
+recorded analysis of benchmark d2-v2, typed in from its analysis.json; trials rebuilt with another seed,
+trial or random draw, or moved by rounding-sized amounts; tampered copies of the packaged extract; and a
+synthetic run folder for the extraction.
+
+Nothing here needs bit-identical floating point between machines: recorded numbers are compared with a
+relative tolerance, and a covariance only with a rebuild in the same process.
 """
 
 import csv
@@ -117,14 +121,14 @@ def test_the_estimator_gets_only_the_covariance_the_calibration_and_the_count():
 
     # One cell ID alone also works.
     (score,) = ds.score_estimator(recorder, cells=TWO, trials=3)
-    rows = _rows(TWO)
     assert len(calls) == 3
     for t, (args, kwargs) in enumerate(calls):
         assert kwargs == {} and len(args) == 3
         covariance, calibration, n_sources = args
-        # The recorded covariance of trial t.
+        # The covariance of trial t as the benchmark builds it: equal, up to rounding, to a rebuild here.
         assert isinstance(covariance, np.ndarray) and covariance.shape == (8, 8) and np.iscomplexobj(covariance)
-        assert dd.covariance_digest(covariance) == rows[t]["input_digest"]
+        rebuilt = dd.trial_inputs(dd.CELLS_BY_ID[TWO], t, dd.ROOT_SEED)["r"]
+        assert np.linalg.norm(covariance - rebuilt) <= 1e-12 * np.linalg.norm(rebuilt)
         # The calibration captures and nothing else: three fields, the rule's angles and snapshots.
         assert isinstance(calibration, cb.CalibrationData)
         assert [f.name for f in dataclasses.fields(calibration)] == ["angles_deg", "covariances", "n_snapshots"]
@@ -135,35 +139,164 @@ def test_the_estimator_gets_only_the_covariance_the_calibration_and_the_count():
     assert score.estimator.outliers == 3 and math.isnan(score.estimator.rmse_deg) and math.isnan(score.estimator.bound_ratio)
 
 
+def _nothing(covariance, calibration, n_sources):
+    """An estimator that finds no source."""
+    return []
+
+
+def test_rounding_between_machines_is_accepted(monkeypatch):
+    """A rebuild that differs from the record only by rounding, as on another machine, is scored.
+
+    Each rebuilt number moves by more than the rounding seen between machines (the bound by at most 2e-13):
+    the covariance by 1e-13 relative, which changes its digest, and the realized powers, the source power
+    and the calibration captures by 1e-12 relative.
+    """
+    # The benchmark's own rebuild, kept for the stand-in and for the comparison below.
+    original = dd.trial_inputs
+
+    def rounded(cell, trial, seed):
+        """The benchmark's trial with its numbers moved by rounding-sized relative amounts."""
+        inputs = original(cell, trial, seed)
+        # The covariance by 1e-13, the realized signal and noise powers by 1e-12.
+        inputs["r"] = inputs["r"] * (1.0 + 1e-13)
+        inputs["signal_ratio"] = inputs["signal_ratio"] * (1.0 + 1e-12)
+        inputs["noise_ratio"] = inputs["noise_ratio"] * (1.0 - 1e-12)
+        # The source power moves the bound; the captures move the realized calibration SNR.
+        inputs["power"] = inputs["power"] * (1.0 + 1e-12)
+        cal = inputs["cal"]
+        inputs["cal"] = cb.CalibrationData(cal.angles_deg, cal.covariances * (1.0 + 1e-12), cal.n_snapshots)
+        return inputs
+
+    received = []
+
+    def recorder(covariance, calibration, n_sources):
+        """Keeps the covariance it receives and finds no source."""
+        received.append(covariance)
+        return []
+
+    # The scorer rebuilds through the stand-in; three trials of a one-source and a two-source cell are scored.
+    monkeypatch.setattr(dd, "trial_inputs", rounded)
+    scores = ds.score_estimator(recorder, cells=[ONE, TWO], trials=3)
+    assert [s.estimator.trials for s in scores] == [3, 3]
+    # The estimator got the moved covariances: close to the benchmark's, but with other digests.
+    assert len(received) == 6
+    for i, covariance in enumerate(received):
+        # Calls 0 to 2 are the first cell's trials, 3 to 5 the second's.
+        cell_id, t = (ONE, TWO)[i // 3], i % 3
+        exact = original(dd.CELLS_BY_ID[cell_id], t, dd.ROOT_SEED)["r"]
+        assert dd.covariance_digest(covariance) != dd.covariance_digest(exact)
+        assert np.linalg.norm(covariance - exact) <= 1e-12 * np.linalg.norm(exact)
+
+
+def _swap_stream(name):
+    """A stand-in for dd.trial_streams with one named stream replaced by an unrelated generator."""
+    # The benchmark's own streams, of which the stand-in replaces one.
+    original = dd.trial_streams
+
+    def swapped(seed, study, trial):
+        """The trial's streams, the named one replaced: another draw of that part of the trial only."""
+        streams = original(seed, study, trial)
+        # A fixed seed unrelated to the benchmark's seed sequence.
+        streams[name] = np.random.default_rng(99)
+        return streams
+
+    return swapped
+
+
+# What a change of the rebuild moves: another seed or trial moves every checked number, another draw of one
+# stream only the numbers that depend on it (the calibration captures are simulated through the true array).
+EVERY_NUMBER = ["true angles", "signal_power_ratio", "noise_power_ratio", "cal_snr_ratio", "bound"]
+CHANGES = [
+    ("seed", EVERY_NUMBER),
+    ("trial", EVERY_NUMBER),
+    ("angles", ["true angles", "bound"]),
+    ("signals", ["signal_power_ratio"]),
+    ("noise", ["noise_power_ratio"]),
+    ("array_errors", ["cal_snr_ratio", "bound"]),
+    ("calibration", ["cal_snr_ratio"]),
+]
+
+
+def test_every_random_draw_has_a_case():
+    """The cases after seed and trial are the benchmark's five streams, each once."""
+    assert sorted(change for change, _ in CHANGES[2:]) == sorted(dd.STREAMS)
+
+
+@pytest.mark.parametrize("change, expected", CHANGES)
+@pytest.mark.parametrize("cell_id", [ONE, TWO])
+def test_another_seed_trial_or_draw_is_named(monkeypatch, cell_id, change, expected):
+    """A rebuild with another seed, trial or draw of one stream is named by the numbers it moves."""
+    # Trial 5 of the packaged record.
+    cell = dd.CELLS_BY_ID[cell_id]
+    table, _ = ds.load_reference(cell_id)
+    t = 5
+    # The recorded trial itself reproduces every number.
+    assert ds.trial_differences(cell_id, t, dd.trial_inputs(cell, t, dd.ROOT_SEED), table) == []
+    if change == "seed":
+        # The same trial of another seed.
+        inputs = dd.trial_inputs(cell, t, dd.ROOT_SEED + 1)
+    elif change == "trial":
+        # The next trial, compared with row t of the record.
+        inputs = dd.trial_inputs(cell, t + 1, dd.ROOT_SEED)
+    else:
+        # The same trial with one stream drawn anew.
+        monkeypatch.setattr(dd, "trial_streams", _swap_stream(change))
+        inputs = dd.trial_inputs(cell, t, dd.ROOT_SEED)
+    assert ds.trial_differences(cell_id, t, inputs, table) == expected
+
+
+def test_the_scoring_stops_at_a_trial_that_differs(monkeypatch):
+    """Another noise draw: the scorer names the number that differs, at trial 0, before calling the estimator."""
+    calls = []
+
+    def counter(covariance, calibration, n_sources):
+        """Counts its calls and finds no source."""
+        calls.append(n_sources)
+        return []
+
+    # Every rebuilt trial gets another noise draw, so the first one already differs from the record.
+    monkeypatch.setattr(dd, "trial_streams", _swap_stream("noise"))
+    with pytest.raises(ValueError, match=r"trial 0: .* in noise_power_ratio \(relative tolerance 1e-09\)"):
+        ds.score_estimator(counter, cells=[ONE], trials=3)
+    # The estimator never saw the differing trial.
+    assert calls == []
+
+
 def _tampered_copy(tmp_path, cell_id, trial, column, value):
     """A copy of the packaged extract (a valid run folder) with one recorded field changed."""
     folder = tmp_path / "reference"
     shutil.copytree(ds.PACKAGED_FOLDER, folder)
     path = folder / "cells" / f"{cell_id}.csv"
-    rows = list(csv.reader(path.open(encoding="utf-8", newline="")))
+    with path.open(encoding="utf-8", newline="") as stream:
+        rows = list(csv.reader(stream))
+    # Row 0 is the header, so trial t is row t + 1.
     rows[trial + 1][rows[0].index(column)] = value
     with path.open("w", encoding="utf-8", newline="") as stream:
         csv.writer(stream, lineterminator="\n").writerows(rows)
     return folder
 
 
-def test_a_trial_that_differs_from_the_record_stops_the_scoring(tmp_path):
-    """A changed digest or true angle in the record means other trials: the scorer refuses to score them."""
-    def nothing(covariance, calibration, n_sources):
-        """Finds no source."""
-        return []
-
-    # The untouched copy is accepted.
-    folder = _tampered_copy(tmp_path / "a", ONE, 1, "trial", "1")
-    assert ds.score_estimator(nothing, cells=[ONE], trials=3, run_dir=folder)[0].estimator.trials == 3
-    folder = _tampered_copy(tmp_path / "b", ONE, 1, "input_digest", "0123456789abcdef")
-    with pytest.raises(ValueError, match="differs"):
-        ds.score_estimator(nothing, cells=[ONE], trials=3, run_dir=folder)
-    # A true angle changed in its last digit.
-    angle = _rows(TWO)[2]["true_1"]
-    folder = _tampered_copy(tmp_path / "c", TWO, 2, "true_1", repr(float(np.nextafter(float(angle), 100.0))))
-    with pytest.raises(ValueError, match="differs"):
-        ds.score_estimator(nothing, cells=[TWO], trials=3, run_dir=folder)
+@pytest.mark.parametrize(
+    "cell_id, column, name",
+    [
+        (TWO, "true_1", "true angles"),
+        (ONE, "signal_power_ratio", "signal_power_ratio"),
+        (ONE, "noise_power_ratio", "noise_power_ratio"),
+        (ONE, "cal_snr_ratio", "cal_snr_ratio"),
+        (TWO, "clb_0", "bound"),
+    ],
+)
+def test_a_recorded_number_is_compared_to_a_relative_1e_9(tmp_path, cell_id, column, name):
+    """The record side: a recorded number moved by 1e-12 relative is rounding and accepted; by 1e-6 it is refused."""
+    value = float(_rows(cell_id)[1][column])
+    moved = repr(value * (1.0 + 1e-12))
+    # The small change is a real change of the recorded text.
+    assert moved != repr(value)
+    folder = _tampered_copy(tmp_path / "small", cell_id, 1, column, moved)
+    assert ds.score_estimator(_nothing, cells=[cell_id], trials=2, run_dir=folder)[0].estimator.trials == 2
+    folder = _tampered_copy(tmp_path / "large", cell_id, 1, column, repr(value * (1.0 + 1e-6)))
+    with pytest.raises(ValueError, match=f"trial 1: .* in {name} "):
+        ds.score_estimator(_nothing, cells=[cell_id], trials=2, run_dir=folder)
 
 
 def test_answers_out_of_the_contract_are_refused():

@@ -19,10 +19,14 @@ It returns the directions in degrees, from -90 to +90, at most n_sources of them
 source. It never receives the true array or the true angles.
 
 Same trials: each trial is rebuilt from the benchmark's seed (``doa_diagnostic.trial_inputs``) and must
-match the recorded run, its covariance by the recorded digest and its true angles exactly, or the scoring
-stops. Same metrics: those of the benchmark (``doa_metrics``). A trial is an outlier when a source is
-missed or any error exceeds 6.4 degrees; the RMSE and the ratio to the calibration-limited bound use the
-other trials, pooled over sources.
+reproduce numbers of the recorded run to a relative tolerance (``SAME_TRIAL_RTOL``), or the scoring stops:
+its true angles, its realized signal, noise and calibration powers over their settings, and its
+calibration-limited bound, one check for each random draw of the trial (``trial_differences``). Results
+agree between machines up to rounding, so the covariance itself is not compared: the benchmark's digest of
+it shows that every method of one run got the same matrix, but it changes with the last bit, and the last
+bits differ between machines. Same metrics: those of the benchmark (``doa_metrics``). A trial is an outlier
+when a source is missed or any error exceeds 6.4 degrees; the RMSE and the ratio to the calibration-limited
+bound use the other trials, pooled over sources.
 
 Reference: the recorded estimates of method 5b (maximum likelihood with the regularized calibration fit)
 and the recorded bounds, on the same trials. The package holds them for the six cells with every error
@@ -46,8 +50,9 @@ import numpy as np
 from . import doa_diagnostic as dd
 from . import doa_metrics as dm
 
-# Version of this scorer: a change of its rules or of its reference gets a new ID.
-SCORE_VERSION = "score-v1"
+# Version of this scorer: a change of its rules or of its reference gets a new ID. score-v1 compared the
+# covariance's digest, which needs bit-identical floating point and failed on other machines.
+SCORE_VERSION = "score-v2"
 TOOL = "radar_sim.doa_score"
 # The reference method: 5b, calibrated maximum likelihood (regularized fit).
 REFERENCE_METHOD = "ml_reg"
@@ -58,8 +63,24 @@ PACKAGED_BENCHMARK = "d2-v2"
 PACKAGED_FOLDER = Path(__file__).resolve().parent / "reference" / PACKAGED_BENCHMARK
 # Every error type at the expected size: one source, or two 12.8 degrees apart, at SNR 0, 10 and 20 dB.
 DEFAULT_CELLS = tuple(f"s2_all_x1.0_{label}_snr{snr:+03d}" for label in ("one", "two12.8") for snr in (0, 10, 20))
-# The columns of a cell file that scoring needs (true angles and bounds in sorted order, bounds in deg^2).
-REFERENCE_COLUMNS = ("trial", "true_0", "true_1", "clb_0", "clb_1", "input_digest", "ml_reg_found", "ml_reg_0", "ml_reg_1")
+# The columns of a cell file that scoring needs: the true angles and the bounds (deg^2) in sorted order, the
+# realized powers that check the trial's signal, noise and calibration draws, and method 5b's estimates.
+REFERENCE_COLUMNS = (
+    "trial",
+    "true_0",
+    "true_1",
+    "signal_power_ratio",
+    "noise_power_ratio",
+    "cal_snr_ratio",
+    "clb_0",
+    "clb_1",
+    "ml_reg_found",
+    "ml_reg_0",
+    "ml_reg_1",
+)
+# Relative tolerance of the same-trial check. Between machines the recorded numbers were reproduced to about
+# 2e-13; another draw moves them by far more (a realized power typically by a few percent).
+SAME_TRIAL_RTOL = 1e-9
 
 
 @dataclass(frozen=True)
@@ -164,10 +185,40 @@ def _benchmark_version(folder: Path) -> str:
     return version
 
 
+def _read_reference_file(path: Path) -> dict:
+    """The REFERENCE_COLUMNS of one cell file as float arrays by name; the file's other columns are skipped.
+
+    Reads the packaged extract and a run's full cell file alike.
+
+    Parameters
+    ----------
+    path : Path
+        The cell's CSV file.
+    """
+    with path.open(encoding="utf-8", newline="") as stream:
+        reader = csv.reader(stream)
+        # The header names the columns; a missing one is reported by name.
+        header = next(reader, [])
+        missing = [name for name in REFERENCE_COLUMNS if name not in header]
+        if missing:
+            raise ValueError(f"{path} lacks the columns {missing}")
+        # Where each reference column sits in this file.
+        positions = [header.index(name) for name in REFERENCE_COLUMNS]
+        values = {name: [] for name in REFERENCE_COLUMNS}
+        for line in reader:
+            for name, position in zip(REFERENCE_COLUMNS, positions):
+                # float() reads 'nan' too: the second source of a one-source cell.
+                values[name].append(float(line[position]))
+    table = {}
+    for name, column in values.items():
+        table[name] = np.array(column, dtype=float)
+    return table
+
+
 def load_reference(cell_id: str, run_dir=None) -> tuple:
     """(the reference columns of one cell as arrays, the benchmark version), from the package or a run folder.
 
-    Floats as arrays (NaN for the second source of a one-source cell), the digest column as text.
+    Float arrays by column name, NaN for the second source of a one-source cell.
 
     Parameters
     ----------
@@ -184,15 +235,12 @@ def load_reference(cell_id: str, run_dir=None) -> tuple:
         # The package holds the six default cells only.
         held = f"; the package holds {', '.join(DEFAULT_CELLS)}" if run_dir is None else ""
         raise ValueError(f"no recorded trials for {cell_id} in {folder}{held}")
-    # The benchmark's own reader: floats, with the digest as text.
-    table = dd.cell_table(dd.read_cell_csv(path))
-    missing = [name for name in REFERENCE_COLUMNS if name not in table]
-    if missing:
-        raise ValueError(f"{path} lacks the columns {missing}")
+    # The reference columns as floats, from the packaged extract or a run's full cell file.
+    table = _read_reference_file(path)
     # Trials 0 to T-1 in order, as the benchmark writes them, so row t is trial t.
     if table["trial"].tolist() != [float(t) for t in range(table["trial"].size)]:
         raise ValueError(f"{path}: the trials are not 0 to T-1 in order")
-    return {name: table[name] for name in REFERENCE_COLUMNS}, version
+    return table, version
 
 
 def _trial_count(trials, table: dict) -> int:
@@ -249,6 +297,63 @@ def reference_score(cell_id: str, trials=None, run_dir=None) -> MethodScore:
     return _reference_score(_cell(cell_id), table, _trial_count(trials, table))
 
 
+def _close(rebuilt, recorded) -> bool:
+    """Whether two numbers or arrays agree to SAME_TRIAL_RTOL of the larger magnitude, element by element.
+
+    Different shapes never agree, and neither does NaN.
+    """
+    # Both as 1-D float arrays, so a number and a list of angles compare alike.
+    rebuilt = np.atleast_1d(np.asarray(rebuilt, dtype=float))
+    recorded = np.atleast_1d(np.asarray(recorded, dtype=float))
+    if rebuilt.shape != recorded.shape:
+        return False
+    # |a - b| <= rtol max(|a|, |b|): the same test either way round; any comparison with NaN is False.
+    scale = np.maximum(np.abs(rebuilt), np.abs(recorded))
+    return bool(np.all(np.abs(rebuilt - recorded) <= SAME_TRIAL_RTOL * scale))
+
+
+def trial_differences(cell_id: str, trial: int, inputs: dict, table: dict) -> list:
+    """The recorded numbers that a rebuilt trial does not reproduce to SAME_TRIAL_RTOL, by name; empty if none.
+
+    One check per random draw of the trial (``doa_diagnostic.trial_streams``): the true angles check the
+    angle draw; signal_power_ratio and noise_power_ratio, the realized powers over their settings, the
+    signal and noise draws; cal_snr_ratio, the realized calibration SNR over its setting, the calibration
+    draw; the calibration-limited bound the array-error draw. Together they fix the trial's covariance up
+    to rounding.
+
+    Parameters
+    ----------
+    cell_id : str
+        The cell.
+    trial : int
+        The trial, which is row ``trial`` of the table.
+    inputs : dict
+        The rebuilt trial (``doa_diagnostic.trial_inputs``).
+    table : dict
+        The cell's recorded columns (``load_reference``).
+    """
+    # The cell (ValueError if unknown), its source count, and the trial's row in the table.
+    cell = _cell(cell_id)
+    k = cell.sources
+    t = trial
+    # The bound as the benchmark computed it, from the rebuilt true array, angles and source power (deg^2).
+    _, bound = dd.trial_bounds(cell, inputs)
+    # (name, rebuilt value, recorded value); angles and bounds of the cell's k sources only.
+    checks = [
+        ("true angles", inputs["angles"], [table[f"true_{j}"][t] for j in range(k)]),
+        ("signal_power_ratio", inputs["signal_ratio"], table["signal_power_ratio"][t]),
+        ("noise_power_ratio", inputs["noise_ratio"], table["noise_power_ratio"][t]),
+        ("cal_snr_ratio", dd.calibration_snr_ratio(inputs["cal"], inputs["model"]), table["cal_snr_ratio"][t]),
+        ("bound", bound, [table[f"clb_{j}"][t] for j in range(k)]),
+    ]
+    # The names of the numbers that disagree, in the order above.
+    differences = []
+    for name, rebuilt, recorded in checks:
+        if not _close(rebuilt, recorded):
+            differences.append(name)
+    return differences
+
+
 def _checked_angles(result, n_sources: int, where: str) -> np.ndarray:
     """An estimator's answer as a 1-D float array, after checking its count, values and range."""
     angles = np.atleast_1d(np.asarray(result, dtype=float))
@@ -291,12 +396,15 @@ def score_estimator(estimator, cells=DEFAULT_CELLS, trials=None, run_dir=None, p
         found = np.zeros(n, dtype=int)
         start = time.perf_counter()
         for t in range(n):
-            # The trial exactly as the benchmark built it: same seed, same streams.
+            # The trial as the benchmark built it: same seed, same streams.
             inputs = dd.trial_inputs(cell, t, dd.ROOT_SEED)
-            # The same trial as recorded: the covariance's digest and the true angles must match.
-            same = dd.covariance_digest(inputs["r"]) == table["input_digest"][t] and np.array_equal(inputs["angles"], truth[t])
-            if not same:
-                raise ValueError(f"{cell_id}, trial {t}: the rebuilt trial differs from the recorded one, so the scores would not be comparable")
+            # The same trial as recorded, up to rounding: every random draw checked through recorded numbers.
+            differences = trial_differences(cell_id, t, inputs, table)
+            if differences:
+                raise ValueError(
+                    f"{cell_id}, trial {t}: the rebuilt trial differs from the recorded one in {', '.join(differences)} "
+                    f"(relative tolerance {SAME_TRIAL_RTOL:g}), so the scores would not be comparable"
+                )
             # Only the covariance, the calibration captures and the source count reach the estimator.
             angles = _checked_angles(estimator(inputs["r"], inputs["cal"], k), k, f"{cell_id}, trial {t}")
             estimates[t, : angles.size] = angles

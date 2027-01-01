@@ -562,26 +562,43 @@ apart) is public. The estimator returns at most k angles in degrees within
 true angles or the bounds.
 
 **Same trials.** The scorer rebuilds trial t of a cell with
-`doa_diagnostic.trial_inputs(cell, t, 20261231)`, exactly as the benchmark
-did. Before the estimator sees it, the trial must match the record: the
-covariance digest (the first 16 hex digits of its SHA-256, §9.4) and the
-true angles, bit for bit. A mismatch, from another simulator version or a
-damaged reference, stops the scoring, because scores on other trials would
-not be comparable.
+`doa_diagnostic.trial_inputs(cell, t, 20261231)`, as the benchmark did.
+Before the estimator sees it, the rebuild must reproduce recorded numbers of
+the trial to a relative 1e-9 (`SAME_TRIAL_RTOL`), one check for each of the
+trial's five random draws:
+
+| Draw | Recorded number |
+|---|---|
+| Angles | the true angles |
+| Signals | the realized source power over its setting (`signal_power_ratio`) |
+| Noise | the realized noise power over its setting (`noise_power_ratio`) |
+| Array errors | the calibration-limited bound of each source |
+| Calibration | the realized calibration SNR over its setting (`cal_snr_ratio`) |
+
+Together they fix R̂ up to rounding. A mismatch, from another simulator
+version or a damaged reference, stops the scoring and names the numbers that
+differ, because scores on other trials would not be comparable. Results
+agree between machines up to rounding. R̂ itself is not compared: the
+benchmark's digest of it (§9.4) shows that every method of one run received
+the same matrix, but it changes with the last bit, and the last bits differ
+between machines. The first version, `score-v1`, compared that digest and
+failed on another machine (`docs/VALIDATION.md` §5d). The check costs about
+10 ms per trial, nearly all of it for the bound.
 
 **Same metrics.** Errors, outliers, the RMSE and the ratio to the
 calibration-limited bound come from `doa_metrics` exactly as in §10.1, with
 the recorded bounds. Method 5b's score on the same trials comes from its
 recorded estimates; over all 1,000 trials it equals the recorded analysis
-bit for bit.
+to 1e-12 (bit for bit on the machine of the run).
 
 **Reference.** The package holds an extract of the recorded main run for the
-six gate cells (`src/radar_sim/reference/d2-v2/`, about 0.7 MB): per trial
-the true angles, the two bounds, the covariance digest and method 5b's
-estimates, copied as text by `extract_reference`. A run folder of the
-benchmark (`run_dir`) gives any of the 348 cells. Benchmarks `d2-v2` and
-`d2-v3` are both accepted: they share the trials, the bounds and method 5b,
-since C1 changed spectrum methods only. The scorer's version is `score-v1`.
+six gate cells (`src/radar_sim/reference/d2-v2/`, about 0.9 MB): per trial
+the true angles, the three realized power ratios, the calibration-limited
+bound of each source and method 5b's estimates, copied as text by
+`extract_reference`. A run folder of the benchmark (`run_dir`) gives any of
+the 348 cells. Benchmarks `d2-v2` and `d2-v3` are both accepted: they share
+the trials, the bounds and method 5b, since C1 changed spectrum methods
+only. The scorer's version is `score-v2`.
 
 **Fair use.** The scored trials are public, so a score on them means little
 if the estimator was tuned on them. Train and tune with other seeds
@@ -611,7 +628,7 @@ coupling it recovers the errors to 1e-9 and the directions to 0.01°
 | PR 2, stage D2 | §9 and §10 | Benchmark `d2-v2` on `track-d-d2-diagnostic`: tests, planted bugs and the quick run passed 2026-12-31. Audit 2027-01-01 ([`TRACK_D_D2_AUDIT.md`](../TRACK_D_D2_AUDIT.md)): four findings, none high; C3 and C4 fixed the same day, C1 and C2 left for the PR with audit B2 to B6. Main run 2027-01-01 (2.31 h with 6 workers), every data check passed |
 | Audit fixes | B2 to B6 ([`RADAR_SIM_AUDIT.md`](../RADAR_SIM_AUDIT.md)) and C1 | 2027-01-01, after the main run: a test and a planted bug each (117 in total). Benchmark `d2-v3` (C1), not run |
 | Gate | Plan §6 | Failed 2027-01-01: method 5b within 1.26 times the calibration-limited bound, no outliers ([`TRACK_D_FINDING.md`](../TRACK_D_FINDING.md)) |
-| README rework | The lead figure, `doa_score` (§10.7) and the example estimator | 2027-01-01, after the finding: tests and a planted bug each (126 in total); no benchmark run |
+| README rework | The lead figure, `doa_score` (§10.7) and the example estimator | 2027-01-01, after the finding: tests and a planted bug each; no benchmark run. The same day the same-trial check moved from a digest to recorded numbers with a tolerance (`score-v2`), after it failed on another machine (129 planted bugs in total) |
 | D3 | A learned estimator | Not started: the gate failed |
 
 ## 12. Results so far

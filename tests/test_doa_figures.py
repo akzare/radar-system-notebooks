@@ -69,7 +69,6 @@ def test_the_figures_read_the_right_cells():
     assert math.isnan(figures.study2_ratios(analysis, "one", "bound_ratio")[(0, "bartlett")][3])
 
 
-
 def test_the_lead_figure_reads_its_cells_and_recovers_the_bound():
     """The README figure: RMSE of three methods, scale 0 from the perfect-array cell, and the bound in degrees."""
     series = figures.readme_series(_analysis())
@@ -88,6 +87,7 @@ def test_the_lead_figure_refuses_a_bound_from_kept_trials_only():
     analysis["cells"]["s2_all_x1.0_two12.8_snr+20"]["methods"]["ml_reg"]["kept"] = 999
     with pytest.raises(ValueError):
         figures.readme_series(analysis)
+
 
 def test_the_five_figures_are_written_once(tmp_path):
     pytest.importorskip("matplotlib")

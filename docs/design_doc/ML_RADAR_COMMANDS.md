@@ -165,7 +165,7 @@ outputs are then complete and checked; delete `<output>.checkpoint` by hand.
 
 ```powershell
 python -m pytest -q                    # unit tests and notebook execution
-python scripts/mutation_check.py       # plants 126 bugs and checks that the tests notice
+python scripts/mutation_check.py       # plants 129 bugs and checks that the tests notice
 ```
 
 GitHub runs the test suite for every pull request
@@ -193,7 +193,7 @@ $py = "C:\armin\projects\venv\Scripts\python.exe"
 # 1. The D1 tests (a few minutes; the brute-force searches take the longest).
 & $py -X utf8 -m pytest -q tests/test_array_model.py tests/test_doa.py tests/test_calibration.py tests/test_array.py tests/test_d1_identifiability.py
 
-# 2. The planted bugs (71 when D1 was verified, 111 with D2, 117 with the audit fixes, 126 with the scorer; about 20 minutes with D2).
+# 2. The planted bugs (71 when D1 was verified, 111 with D2, 117 with the audit fixes, 129 with the scorer; about 20 minutes with D2).
 & $py -X utf8 scripts/mutation_check.py
 
 # 3. The identifiability probe: a quick smoke run, then the full run (noise-free, 20 draws per row).
@@ -405,16 +405,19 @@ workers. Run times and memory are not repeatable, so they are kept in
 n_sources)` on the recorded trials of the six gate cells, beside method 5b on
 the same trials ([algorithm doc](ML_RADAR_ALGORITHM_AND_MODEL.md) §10.7). It
 rebuilds each trial from the seed, so it needs no data folder: the package
-holds the recorded reference of those six cells. These are short runs, not
-long data commands.
+holds the recorded reference of those six cells. Each rebuilt trial must
+reproduce recorded numbers to a relative 1e-9, so results agree between
+machines up to rounding; a trial that differs by more stops the scoring
+with the names of the numbers that differ. These are short runs, not long
+data commands.
 
 ```powershell
 $env:PYTHONPATH = "src"
 $py = "C:\armin\projects\venv\Scripts\python.exe"
 
 # The example estimator: MUSIC with a closed-form gain, phase and position fit.
-& $py -X utf8 examples/my_estimator.py --quick   # 100 trials per cell, a few seconds
-& $py -X utf8 examples/my_estimator.py           # all 1,000 trials per cell, about 20 seconds
+& $py -X utf8 examples/my_estimator.py --quick   # 100 trials per cell, under 10 seconds
+& $py -X utf8 examples/my_estimator.py           # all 1,000 trials per cell, about a minute
 ```
 
 An estimator of your own, in a file `my_doa.py` that defines
@@ -441,7 +444,7 @@ recorded main run with
 & $py -X utf8 -c "from radar_sim import doa_score as s; s.extract_reference(r'data\track_d\d2-v2', r'C:\scratch\score-reference')"
 ```
 
-It copies nine columns of each cell file as text, so no value is rounded,
+It copies eleven columns of each cell file as text, so no value is rounded,
 with a manifest that names the run's commit and each source file's SHA-256,
 and it refuses an existing output folder. Its check: method 5b's RMSE and
 ratio from the extract equal those of the recorded `analysis.json`
