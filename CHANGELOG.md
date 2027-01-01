@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+**README** (2027-01-01): it now opens with the Track D question, whether a learned DOA estimator can beat calibrated maximum likelihood, and its answer, no useful room in the tested conditions: the benchmark, its bounds and gate, the results with both figures, how to run it, and the words used. The DSP library and the notebooks follow, unchanged. `pyproject.toml` gets a matching description and keywords. No code, result, setting or limit changed.
+
 **Docs wording** (2027-01-01): the public documents refer to the author in the third person instead of addressing them, and the gate's first recomputation from the raw CSV files is credited to a separately written script. No result, setting or limit changed.
 
 **Audit fixes B2 to B6 and C1** (2027-01-01, after the D2 main run; `docs/RADAR_SIM_AUDIT.md`, `docs/TRACK_D_D2_AUDIT.md`):
