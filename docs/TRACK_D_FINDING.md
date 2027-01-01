@@ -40,9 +40,9 @@ How the result was checked ([`VALIDATION.md`](VALIDATION.md) §5c):
 
 - **A full run.** 348 cells of 1,000 trials, seed 20261231, not `--quick`.
   All ten data checks pass.
-- **The gate recomputed twice from the raw CSV files.** Once by you, and
-  once by a scratch script that does not use `radar_sim`. All six ratios,
-  outlier rates and decisions match.
+- **The gate recomputed twice from the raw CSV files.** Once by a
+  separately written script, and once by a scratch script that does not use
+  `radar_sim`. All six ratios, outlier rates and decisions match.
 - **Repeatable across runs.** The quick run's 16 cells equal the first 10
   trials of the main run, byte for byte.
 

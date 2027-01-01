@@ -4,8 +4,9 @@ Every command that collects or analyzes data for the
 [ML plan](ML_RADAR_DETECTION_PROPOSAL.md), one section per stage. Run them
 from the repository root.
 
-You run every data command. Claude runs only tests, the mutation check and
-`--quick` smoke runs, and analyzes a run when you ask (plan §2.2 item 7).
+The author runs every data command. Claude runs only tests, the mutation
+check and `--quick` smoke runs, and analyzes a run when the author asks
+(plan §2.2 item 7).
 
 ## Before you start
 
@@ -267,10 +268,10 @@ On 2027-01-01 the audit fixes C3 and C4 were added: a code comment, and the
 analysis's refusal of a cell file whose trials are not 0 to T − 1 in order,
 with a new test and the 111th planted bug. Only `tests/test_doa_analysis.py`
 ran then (17 passed), and the new bug alone (caught); GitHub runs the full
-suite. The same day you tested stop and resume by hand on another machine at
-commit `3cb9b03`: two hard kills, one damaged task file, and resumes with
-other worker counts. All result files were byte-identical except
-`performance.json`.
+suite. The same day the author tested stop and resume by hand on another
+machine at commit `3cb9b03`: two hard kills, one damaged task file, and
+resumes with other worker counts. All result files were byte-identical
+except `performance.json`.
 
 Later on 2027-01-01, after the main run, the audit fixes B2 to B6 and C1
 were added, each with a test and a planted bug (117 in total). Only the

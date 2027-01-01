@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+**Docs wording** (2027-01-01): the public documents refer to the author in the third person instead of addressing them, and the gate's first recomputation from the raw CSV files is credited to a separately written script. No result, setting or limit changed.
+
 **Audit fixes B2 to B6 and C1** (2027-01-01, after the D2 main run; `docs/RADAR_SIM_AUDIT.md`, `docs/TRACK_D_D2_AUDIT.md`):
 - `cfar.go_so_factor` (B2): when the factor lies above the old bracket 1e-3 to 1e3 (very small windows at low Pfa; SO with one cell per side already below Pfa of about 2e-3), the search continues upward to 1e15, with the integral taken over t = alpha m. Outside that range, and for `n_half < 1` or a `pfa` outside (0, 1), it raises a clear `ValueError`. Inside the old bracket every factor is bit-identical. Tested against Gandhi and Kassam's closed form.
 - `rdmap.find_peaks_2d` (B3): stops when the blanking has covered the map, instead of repeating cell (0, 0).

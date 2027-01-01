@@ -21,9 +21,9 @@ Dec 31, 2026 · simulator only.
   the noise weight.
 - I checked the data that D1 generates against independent expectations
   (plan §4.8). These checks are permanent tests, listed below.
-- You ran the D1 tests, the full suite, the mutation check and the probe on
-  another machine (Linux, Python 3.13) on 2026-12-31, and compared the
-  calibration-limited bound with an independent version of your own.
+- The author ran the D1 tests, the full suite, the mutation check and the
+  probe on another machine (Linux, Python 3.13) on 2026-12-31, and compared
+  the calibration-limited bound with a separately written version.
 
 ## Verdict
 
@@ -31,8 +31,8 @@ D1 computes what plan §4 states, and its data generators produce the
 statistics they state.
 
 - **Results of 2026-12-31:** D1 tests 54 of 54, full suite 161 of 161,
-  planted bugs 71 of 71 caught. Your independent bound agrees to 3e-5. The
-  probe's condition numbers agree with the plan's planning probe
+  planted bugs 71 of 71 caught. The separately written bound agrees to
+  3e-5. The probe's condition numbers agree with the plan's planning probe
   ([`VALIDATION.md`](VALIDATION.md) §5a).
 - **Two defects were found and fixed before the first test run** (A1, A2).
   A1 would have biased the gate's reference.
@@ -67,7 +67,7 @@ statistics they state.
 | Noise weight | [calibration.py:152-164](../src/radar_sim/calibration.py#L152-L164) | Monte Carlo over 2000 captures | E‖v̂ − v‖² within 4 % of 7 s² |
 | Prior rows and solver | [calibration.py:222-264](../src/radar_sim/calibration.py#L222-L264) | the linear-Gaussian closed form | Equal to 1e-8 |
 | Null directions | [calibration.py:308-341](../src/radar_sim/calibration.py#L308-L341) | the first-order analysis; the SVD | At zero coupling without position errors the stated direction maps below 1e-8 and is listed; with position errors exactly one singular value is below 1e-8 and the listed direction is null |
-| Calibration-limited bound | [calibration.py:459-599](../src/radar_sim/calibration.py#L459-L599) | Fisher terms from numerical derivatives; `stochastic_crb` with perfect calibration; your independent version | Equal to 1e-5; within 0.1 % of the known-array bound at 10¹⁰ calibration snapshots; never below it; 3e-5 against your version |
+| Calibration-limited bound | [calibration.py:459-599](../src/radar_sim/calibration.py#L459-L599) | Fisher terms from numerical derivatives; `stochastic_crb` with perfect calibration; a separately written version | Equal to 1e-5; within 0.1 % of the known-array bound at 10¹⁰ calibration snapshots; never below it; 3e-5 against that version |
 
 ## Findings
 
@@ -75,16 +75,16 @@ statistics they state.
 |---|---|---|---|---|
 | A1 | High, fixed | [calibration.py:528-531](../src/radar_sim/calibration.py#L528-L531), [calibration.py:569-579](../src/radar_sim/calibration.py#L569-L579) | The calibration-limited bound is computed on the reference model (zero errors on element 0) but used the true array's source powers. The reference steering vectors are the true ones divided by g₀ e^{j2πδ₀ sin θ}, so the SNR seen by the bound was off by \|g₀\|², up to ±1 dB at scale 1, and the bound by up to about 26 %. The gate's RMSE test reads this bound | The powers are converted: the trial's source covariance becomes S⁻¹PS⁻ᴴ and each capture's power p_c / \|s_c\|², so every covariance is the true array's. Test: the bound tends to `stochastic_crb` for the true array, with element-0 errors present. Planted bug: the conversion removed |
 | A2 | Low, fixed | [doa.py:279-281](../src/radar_sim/doa.py#L279-L281) | When −90° and +90° are one direction, `ml_doa`'s coarse grid still held both, with criterion values equal up to rounding. Which end won was decided by rounding, so the B4 test could have passed by luck. The estimates were the same direction either way | The two ends are one grid point (−90°), as in `grid_peaks`. Test: sources at ±89.7° are refined across the ends. Planted bug: the refinement does not wrap |
-| A3 | Info, resolved 2027-01-01 | [array.py:539-541](../src/radar_sim/array.py#L539-L541) | With any model, including an ideal one, `music_doa_single` clips its fine grid to [−90°, 90°] (B5). With an explicit ideal model it can therefore differ from `model=None` near ±90°, but only where `model=None` would return an angle outside the field of view. Plan §4.4 says a model without errors gives today's output exactly; that holds for `model=None`, as you decided on 2026-12-31 | None now. The later PR for B2 to B6 makes the default behave the same way. Done 2027-01-01: the fine grid is clipped with or without a model, so an ideal model gives exactly the result of `model=None` (`test_b5_single_source_music_stays_in_the_field_of_view`) |
+| A3 | Info, resolved 2027-01-01 | [array.py:539-541](../src/radar_sim/array.py#L539-L541) | With any model, including an ideal one, `music_doa_single` clips its fine grid to [−90°, 90°] (B5). With an explicit ideal model it can therefore differ from `model=None` near ±90°, but only where `model=None` would return an angle outside the field of view. Plan §4.4 says a model without errors gives today's output exactly; that holds for `model=None`, as the author decided on 2026-12-31 | None now. The later PR for B2 to B6 makes the default behave the same way. Done 2027-01-01: the fine grid is clipped with or without a model, so an ideal model gives exactly the result of `model=None` (`test_b5_single_source_music_stays_in_the_field_of_view`) |
 | A4 | Low, open | [array.py:260-276](../src/radar_sim/array.py#L260-L276) | With a model that has errors, `simulate_snapshots`, `music_spectrum` and `stochastic_crb` use the model's spacing and ignore their `spacing_wavelengths` argument without checking it. An ideal model is checked. D2 always passes the model's own spacing | Check the spacing for every model, in the later PR for B2 to B6. Still open: that PR (2027-01-01) fixed B2 to B6 and C1 only |
 
 Notes, not defects:
 
 - `spectrum_doa` returns fewer angles than sources when the spectrum has
   fewer peaks. D2 counts that as "too few peaks", an outlier (plan §5.7).
-- The plain fit can stop without converging; you saw it in about 1 of 250
-  trials. `CalibrationFit.success` records it, and D2 records it for every
-  trial.
+- The plain fit can stop without converging; the author saw it in about
+  1 of 250 trials. `CalibrationFit.success` records it, and D2 records it
+  for every trial.
 - The noise weight uses the sample noise power, the mean of the seven
   smallest eigenvalues, which is slightly biased low for 100 snapshots. The
   first-order formula with it is within 4 % in the Monte Carlo test.

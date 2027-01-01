@@ -39,7 +39,7 @@ A radar simulator is only worth presenting if you can say *why* its numbers dese
 
 On 2026-12-31, on the 8-thread Windows laptop (Python 3.12.9, NumPy 2.4.4, SciPy 1.17.1), the D2 and calibration test files gave 112 passed (`ML_RADAR_COMMANDS.md` §4, Step 1), and the full suite 260 passed in 13 minutes.
 
-On 2027-01-01, after the audit fixes C3 and C4 (a comment and the trial-order check of the analysis), only `tests/test_doa_analysis.py` was run on the laptop: 17 passed (one new test). GitHub's CI runs the full suite. The same day, on another machine at commit `3cb9b03`, the user tested stop and resume by hand: two hard kills, one damaged task file, and resumes with other worker counts. All result files were byte-identical except `performance.json`.
+On 2027-01-01, after the audit fixes C3 and C4 (a comment and the trial-order check of the analysis), only `tests/test_doa_analysis.py` was run on the laptop: 17 passed (one new test). GitHub's CI runs the full suite. The same day, on another machine at commit `3cb9b03`, the author tested stop and resume by hand: two hard kills, one damaged task file, and resumes with other worker counts. All result files were byte-identical except `performance.json`.
 
 | Claim | Independent reference | What the test asserts | Where |
 |---|---|---|---|
@@ -166,12 +166,12 @@ The recorded `d2-v2` quick run (`data\track_d\d2-v2-quick`, made with the commit
 
 ## 5c · The D2 main run and the gate (Track D, D2, 2027-01-01)
 
-You made the main run `data\track_d\d2-v2` in PowerShell at commit `360ea34`: 348 cells of 1,000 trials, seed 20261231, 6 workers, one invocation of 2.31 hours (Python 3.12.9, NumPy 2.4.4, SciPy 1.17.1). Its source digest equals that of the checked-out code.
+The author made the main run `data\track_d\d2-v2` in PowerShell at commit `360ea34`: 348 cells of 1,000 trials, seed 20261231, 6 workers, one invocation of 2.31 hours (Python 3.12.9, NumPy 2.4.4, SciPy 1.17.1). Its source digest equals that of the checked-out code.
 
 | Check | Result |
 |---|---|
 | The ten data checks, in the diagnostic's `report.md` and recomputed by the analysis | all pass |
-| The gate, recomputed from the raw CSV files by you | all six ratios, outlier rates and decisions match |
+| The gate, recomputed from the raw CSV files by a separately written script | all six ratios, outlier rates and decisions match |
 | The gate, recomputed by a scratch script that does not import `radar_sim`: its own CSV reading, sorted matching, outlier rule, pooled ratio √(Σe²/ΣB) and bootstrap (another generator) | point values equal to 1e-12; intervals within 0.005 |
 | The quick run `d2-v2-quick` (commit `04db44f`, 7 workers, fit tasks of 10 trials) against the main run | its 16 cell files equal the first 10 rows of the same cells, byte for byte |
 | The analysis written into the run folder against one written to a scratch folder | identical `analysis.md` and `analysis.json` |

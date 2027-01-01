@@ -505,8 +505,8 @@ curve.
 - **Calibrated span**, for every cell of width ±60°: the share of trials
   with every source inside ±40°, and method 5b's outlier rate and RMSE
   inside and outside (plan §8 item 5). Outside the gate.
-- **Sanity values**: the measured values next to your probes of plan §5.8.
-  Nothing is tuned toward them.
+- **Sanity values**: the measured values next to the author's probes of
+  plan §5.8. Nothing is tuned toward them.
 
 ### 10.5 The gate
 
@@ -597,8 +597,8 @@ in `analysis.md`.
 - **Audit fixes, 2027-01-01** (B2 to B6 and C1, after the main run). The
   `d2-v2` results above were made before the C1 fix and were not rerun.
   The fix changes methods 1, 2, 4a and 4b only (benchmark `d2-v3`).
-- **Your probes** (plan §5.8) are for sanity only. Nothing is tuned toward
-  them.
+- **The author's probes** (plan §5.8) are for sanity only. Nothing is
+  tuned toward them.
 
 ## 13. Files
 
@@ -610,7 +610,7 @@ in `analysis.md`.
 | [`src/radar_sim/doa.py`](../../src/radar_sim/doa.py) | Spectrum peaks, maximum-likelihood DOA, grid ends | D1; audit fix C1 (2027-01-01) |
 | [`src/radar_sim/calibration.py`](../../src/radar_sim/calibration.py) | Calibration captures, both fits, conditioning, calibration-limited bound | D1 |
 | `tests/test_array_model.py`, `test_doa.py`, `test_calibration.py` | Their tests (plan §4) | D1 |
-| [`scripts/d1_identifiability.py`](../../scripts/d1_identifiability.py) | Noise-free identifiability probe (you run it) | D1 |
+| [`scripts/d1_identifiability.py`](../../scripts/d1_identifiability.py) | Noise-free identifiability probe (the author runs it) | D1 |
 | [`src/radar_sim/checkpoint.py`](../../src/radar_sim/checkpoint.py) | Checkpoint and resume: fingerprint, atomic task files, worker pool, publishing | D2 |
 | [`src/radar_sim/doa_diagnostic.py`](../../src/radar_sim/doa_diagnostic.py) | The diagnostic: cells, trials, methods, bounds, data checks, outputs (`python -m radar_sim.doa_diagnostic`) | D2 |
 | [`src/radar_sim/doa_metrics.py`](../../src/radar_sim/doa_metrics.py) | Matching, outliers, Wilson intervals, pooled RMSE and ratios, the paired bootstrap, threshold SNR | D2 |
@@ -618,5 +618,5 @@ in `analysis.md`.
 | [`scripts/doa_figures.py`](../../scripts/doa_figures.py) | The two figures of plan §5.7, from `analysis.json` | D2 |
 | `tests/test_checkpoint.py`, `test_doa_metrics.py`, `test_doa_diagnostic.py`, `test_doa_analysis.py`, `test_doa_figures.py` | Their tests, including stop, kill and resume | D2 |
 | [`ML_RADAR_DETECTION_PROPOSAL.md`](ML_RADAR_DETECTION_PROPOSAL.md) | The plan: phases, tests, gate | Active |
-| [`ML_RADAR_COMMANDS.md`](ML_RADAR_COMMANDS.md) | The commands you run | D1 and D2 |
+| [`ML_RADAR_COMMANDS.md`](ML_RADAR_COMMANDS.md) | The commands the author runs | D1 and D2 |
 | [`TRACK_D_REVIEW_BRIEF.md`](TRACK_D_REVIEW_BRIEF.md) | The review brief, verbatim | Recorded |
