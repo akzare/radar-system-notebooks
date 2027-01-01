@@ -145,6 +145,13 @@ MUTATIONS = [
     ("doa_diagnostic: a pipe in a limit splits its table cell", S + "doa_diagnostic.py", r'return text.replace("|", "\\|")', "return text", ["doa_diagnostic", "doa_analysis"]),
     # Track D stage D2, audit C4: the analysis pairs trials by row.
     ("doa_analysis: a cell file with its trials out of order is read", S + "doa_analysis.py", "if trial_column != [float(t) for t in range(trials)]:", "if False:", ["doa_analysis"]),
+    # Audit fixes B2 to B6 (docs/RADAR_SIM_AUDIT.md) and C1 (docs/TRACK_D_D2_AUDIT.md).
+    ("cfar: GO/SO factor above 1e3 integrated without the 1/alpha of t = alpha m (B2)", S + "cfar.py", "np.exp(-t) * weight(t / alpha) / alpha", "np.exp(-t) * weight(t / alpha)", ["cfar"]),
+    ("rdmap: find_peaks_2d returns blanked cells when the map is exhausted (B3)", S + "rdmap.py", "if work[r, c] == -np.inf:", "if False:", ["rdmap"]),
+    ("array: pick_peaks ignores maxima on the grid ends (B4)", S + "array.py", "idx = np.concatenate([idx, np.array(ends, dtype=idx.dtype)])", "idx = idx", ["array"]),
+    ("array: music_doa_single clips its fine grid only with a model (B5)", S + "array.py", "fine = fine[(fine >= -90.0) & (fine <= 90.0)]", "fine = fine[(fine >= -90.0) & (fine <= 90.0)] if model is not None else fine", ["array"]),
+    ("waveforms: peak_sidelobe_db without its check for an empty sidelobe region (B6)", S + "waveforms.py", "if not mask.any():", "if False:", ["waveforms"]),
+    ("doa: spectrum refinement returns an open window edge (C1)", S + "doa.py", "if not ((low_open and j == order[0]) or (high_open and j == order[-1])):", "if True:", ["doa"]),
 ]
 
 

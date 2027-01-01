@@ -148,7 +148,9 @@ These come from the same run and do not decide the gate (plan §6).
 Methods 1, 2, 4a and 4b carry the audit's known limit C1. Their spectrum
 refinement can return the edge of its window, which moves an estimate by
 up to 0.5° ([`TRACK_D_D2_AUDIT.md`](TRACK_D_D2_AUDIT.md)). It does not
-affect the gate's method 5b, the oracle or the bounds.
+affect the gate's method 5b, the oracle or the bounds. C1 was fixed in
+the code after this run (benchmark `d2-v3`, which has not been run).
+Every result here comes from `d2-v2`, made before the fix.
 
 ## 5. Figures
 

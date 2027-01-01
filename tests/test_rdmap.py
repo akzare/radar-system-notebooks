@@ -103,3 +103,12 @@ def test_range_migration_and_window_validation():
     assert range_migration_cells(CFG, 500.0) > 1.0
     with pytest.raises(ValueError):
         simulate_pulse_doppler(CFG, TX, [Target(1e6, 0.0)])  # beyond the recorded window
+
+
+def test_find_peaks_2d_stops_when_the_blanking_has_covered_the_map():
+    # Audit B3: once every cell is blanked, argmax of the all minus-infinity map is cell (0, 0), which used to be
+    # returned again and again. A 3 x 3 map with its maximum at (2, 2): blanking 2 cells around it covers the map.
+    assert find_peaks_2d(np.arange(9.0).reshape(3, 3), 3, exclude=(2, 2)) == [(2, 2)]
+    # One row of 7 cells, blanking one column on each side: 9, then 5, then the only cell left (0), and no more.
+    row = np.array([[1.0, 5.0, 2.0, 0.0, 3.0, 9.0, 4.0]])
+    assert find_peaks_2d(row, 10, exclude=(0, 1)) == [(0, 5), (0, 1), (0, 3)]

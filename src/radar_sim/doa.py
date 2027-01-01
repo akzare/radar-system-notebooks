@@ -8,6 +8,11 @@ Both search the whole field of view, -90 to +90 degrees, on a global coarse grid
   grid point, whose neighbourhood spans both ends.
 * B5: no estimate leaves [-90, +90] degrees; local grids are clipped to the field of view.
 
+A third rule, from the D2 audit (docs/TRACK_D_D2_AUDIT.md), holds for the spectrum search:
+
+* C1: a refined spectrum peak is a local maximum of its local window, never an open edge of the window on
+  the slope of a higher neighbouring peak.
+
 Angles are in degrees. An array model is any object with ``n_elements`` and ``steering(theta_deg)``, such as
 ``radar_sim.array_model.ArrayModel``.
 """
@@ -115,12 +120,67 @@ def grid_peaks(values, wrap: bool) -> np.ndarray:
     return idx[np.argsort(v[idx])[::-1]]
 
 
+def window_peak(center_deg: float, fine, values, wrap: bool) -> float:
+    """Refined angle (degrees) of a coarse peak from the values on its local window (audit C1).
+
+    The estimate is the window's largest value, unless that lies on an open edge of the window: an edge
+    beyond which the spectrum continues (both edges with wrap; without wrap, every edge except an end of the
+    field of view). A largest value there is on the slope of a higher neighbouring peak, not on this peak, so
+    the highest local maximum inside the window is taken instead, or the coarse peak if the window holds none.
+    Along the window, a point is a local maximum if it is above the point before it and not below the point
+    after it, as in grid_peaks.
+
+    Parameters
+    ----------
+    center_deg : float
+        The coarse peak, the centre of the window (degrees).
+    fine : array
+        The window's angles, as local_grid gives them (degrees).
+    values : array
+        The spectrum on fine.
+    wrap : bool
+        True when -90 and +90 degrees are the same direction.
+    """
+    # The window's angles and spectrum values as float arrays.
+    fine = np.asarray(fine, dtype=float)
+    v = np.asarray(values, dtype=float)
+    # The window's largest value (first occurrence): the estimate unless it is on an open edge.
+    j = int(np.argmax(v))
+    # Signed distance of each point from the centre along the window (degrees); with wrap it is measured
+    # around the joined ends, so the points beyond an end follow on from the other end.
+    offset = fine - center_deg
+    if wrap:
+        offset = (offset + 90.0) % 180.0 - 90.0
+    # The points in their order along the window; stable, so the clipped copies of an end keep their order.
+    order = np.argsort(offset, kind="stable")
+    # An edge is closed only on an end of the field of view without wrap, where nothing lies beyond it.
+    low_open = wrap or fine[order[0]] > -90.0
+    high_open = wrap or fine[order[-1]] < 90.0
+    # Not on an open edge: the largest value is this window's peak, the same estimate as before the fix.
+    if not ((low_open and j == order[0]) or (high_open and j == order[-1])):
+        return float(fine[j])
+    # The largest value is on an open edge: look for local maxima inside the window. Beyond an open edge the
+    # spectrum is unknown, so an open edge is never one (plus infinity outside); beyond a closed edge there is
+    # nothing (minus infinity outside), as in grid_peaks.
+    w = v[order]
+    left = np.concatenate([[np.inf if low_open else -np.inf], w[:-1]])
+    right = np.concatenate([w[1:], [np.inf if high_open else -np.inf]])
+    # Positions along the window that are above the point before and not below the point after.
+    peaks = np.flatnonzero((w > left) & (w >= right))
+    # None inside the window: keep the coarse peak.
+    if peaks.size == 0:
+        return float(center_deg)
+    # The highest of them (the first along the window if two are equal).
+    return float(fine[order[peaks[int(np.argmax(w[peaks]))]]])
+
+
 def spectrum_doa(spectrum, n_sources: int, model, coarse_step_deg: float = 0.2, fine_halfwidth_deg: float = 0.5, fine_step_deg: float = 0.005) -> np.ndarray:
     """Angles (degrees, sorted) of the n_sources highest peaks of a spatial spectrum, each refined locally.
 
     The spectrum is evaluated on a global grid from -90 to +90 degrees; its n_sources highest local maxima
-    (grid ends included, B4) are refined on a fine grid around each, clipped to the field of view (B5).
-    Fewer angles are returned if the spectrum has fewer peaks.
+    (grid ends included, B4) are refined on a fine grid around each, clipped to the field of view (B5), to
+    a local maximum of that window (C1, window_peak). Fewer angles are returned if the spectrum has fewer
+    peaks.
 
     Parameters
     ----------
@@ -145,9 +205,9 @@ def spectrum_doa(spectrum, n_sources: int, model, coarse_step_deg: float = 0.2, 
     peaks = grid_peaks(spectrum(coarse), wrap)[:n_sources]
     out = []
     for i in peaks:
-        # Local refinement around each coarse peak.
+        # Local refinement around each coarse peak, to a local maximum of its window (audit C1).
         fine = local_grid(coarse[i], fine_halfwidth_deg, fine_step_deg, wrap)
-        out.append(fine[int(np.argmax(spectrum(fine)))])
+        out.append(window_peak(coarse[i], fine, spectrum(fine), wrap))
     return np.sort(np.array(out, dtype=float))
 
 

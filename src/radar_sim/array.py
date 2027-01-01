@@ -370,11 +370,14 @@ def mvdr_weights(r, a, loading: float = 0.0) -> np.ndarray:
     return sol / (a.conj() @ sol)
 
 
-def pick_peaks(spectrum, angles_deg, n_peaks: int) -> np.ndarray:
+def pick_peaks(spectrum, angles_deg, n_peaks: int, wrap: bool = False) -> np.ndarray:
     """Angles of the n_peaks highest local maxima, sorted by angle (fewer if there are not enough peaks).
 
-    Local maxima at the two ends of the grid are not counted (scipy.signal.find_peaks needs a neighbor
-    on each side).
+    Interior maxima are those of scipy.signal.find_peaks. The two ends of the grid count too (audit B4):
+    an end is a maximum when it is above its one neighbour. With wrap, the first and last angles are the
+    same direction, for example -90 and +90 degrees at half-wavelength spacing on an ideal array: they
+    count as one point, reported at the first angle, whose neighbours are the second and the
+    second-to-last points. Without wrap, a source at endfire on such a grid is seen at both ends.
 
     Parameters
     ----------
@@ -384,11 +387,30 @@ def pick_peaks(spectrum, angles_deg, n_peaks: int) -> np.ndarray:
         The angle grid (degrees).
     n_peaks : int
         Maximum number of peaks to return.
+    wrap : bool
+        True when the first and last angles of the grid are the same direction.
     """
-    # Indices of all interior local maxima.
-    idx, _ = signal.find_peaks(np.asarray(spectrum))
+    # Spectrum values as an array.
+    v = np.asarray(spectrum)
+    # Indices of all interior local maxima (find_peaks needs a neighbor on each side).
+    idx, _ = signal.find_peaks(v)
+    # The ends are candidates too (audit B4).
+    ends = []
+    if wrap and v.size >= 3:
+        # One point for both ends; its neighbours are the second point and the one before the last.
+        if v[0] > v[1] and v[0] > v[-2]:
+            ends.append(0)
+    elif not wrap and v.size >= 2:
+        # Each end has one neighbour.
+        if v[0] > v[1]:
+            ends.append(0)
+        if v[-1] > v[-2]:
+            ends.append(v.size - 1)
+    # Only when an end is a maximum does the list change, so interior results stay as they were.
+    if ends:
+        idx = np.concatenate([idx, np.array(ends, dtype=idx.dtype)])
     # Keep the n_peaks highest of them.
-    idx = idx[np.argsort(np.asarray(spectrum)[idx])[::-1][:n_peaks]]
+    idx = idx[np.argsort(v[idx])[::-1][:n_peaks]]
     # Their angles, in increasing order.
     return np.sort(np.asarray(angles_deg)[idx])
 
@@ -513,8 +535,9 @@ def music_doa_single(r, spacing_wavelengths: float, coarse_step_deg: float = 0.2
 
     Searching the whole field of view (-90 .. +90) keeps gross errors (outliers) possible, which is what
     produces MUSIC's threshold effect at low SNR; the fine step removes grid quantization at high SNR.
-    With an array model, the spectrum uses the model and the fine grid is clipped to [-90, +90] (audit
-    finding B5); without one, the function behaves exactly as before.
+    With an array model, the spectrum uses the model. The fine grid is always kept inside [-90, +90]
+    (audit finding B5), so no estimate leaves the field of view, with or without a model; an ideal model
+    therefore gives exactly the result of model=None (D1 audit A3).
 
     Parameters
     ----------
@@ -525,8 +548,7 @@ def music_doa_single(r, spacing_wavelengths: float, coarse_step_deg: float = 0.2
     coarse_step_deg : float
         Step of the global grid (degrees).
     fine_halfwidth_deg, fine_step_deg : float
-        Half-width and step of the local grid around the coarse peak (degrees). Without a model, near
-        +/-90 deg the local grid can extend slightly past the field of view.
+        Half-width and step of the local grid around the coarse peak (degrees).
     model : radar_sim.array_model.ArrayModel, optional
         Array model for the steering vectors.
     """
@@ -536,8 +558,7 @@ def music_doa_single(r, spacing_wavelengths: float, coarse_step_deg: float = 0.2
     peak = coarse[int(np.argmax(music_spectrum(r, spacing_wavelengths, coarse, 1, model=model)))]
     # Fine grid around it.
     fine = np.arange(peak - fine_halfwidth_deg, peak + fine_halfwidth_deg + fine_step_deg / 2, fine_step_deg)
-    # With a model, keep the fine grid inside the field of view, so no estimate leaves [-90, +90].
-    if model is not None:
-        fine = fine[(fine >= -90.0) & (fine <= 90.0)]
+    # Keep the fine grid inside the field of view, so no estimate leaves [-90, +90] (audit B5).
+    fine = fine[(fine >= -90.0) & (fine <= 90.0)]
     # Best point of the fine grid: the estimate.
     return float(fine[int(np.argmax(music_spectrum(r, spacing_wavelengths, fine, 1, model=model)))])

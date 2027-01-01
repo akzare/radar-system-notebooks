@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+from scipy import signal
 
 from radar_sim import array as ar
 from radar_sim.radar_eq import ula_beamwidth_deg
@@ -50,8 +51,8 @@ def test_music_resolves_sources_that_bartlett_cannot():
     a1, a2 = 10.0, 10.0 + 0.5 * ula_beamwidth_deg(N, D)  # half a beamwidth apart
     x = ar.simulate_snapshots(N, D, [a1, a2], [100.0, 100.0], 1.0, 400, rng=rng)
     r = ar.sample_covariance(x)
-    music = ar.pick_peaks(ar.music_spectrum(r, D, ANG, 2), ANG, 2)
-    bart = ar.pick_peaks(ar.bartlett_spectrum(r, D, ANG), ANG, 2)
+    music = ar.pick_peaks(ar.music_spectrum(r, D, ANG, 2), ANG, 2, wrap=True)
+    bart = ar.pick_peaks(ar.bartlett_spectrum(r, D, ANG), ANG, 2, wrap=True)
     assert music.size == 2 and np.allclose(music, [a1, a2], atol=0.5)
     resolved = bart.size == 2 and np.allclose(bart, [a1, a2], atol=1.0)
     assert not resolved  # one merged lobe (any second peak is a sidelobe): below the Rayleigh resolution
@@ -65,8 +66,8 @@ def test_coherent_sources_need_smoothing():
     for _ in range(trials):
         x = ar.simulate_snapshots(N, D, truth, [50.0, 50.0], 1.0, 200, rng=rng, coherent=True)
         r = ar.sample_covariance(x)
-        plain = ar.pick_peaks(ar.music_spectrum(r, D, ANG, 2), ANG, 2)
-        fixed = ar.pick_peaks(ar.music_spectrum(ar.spatial_smoothing(ar.forward_backward(r), 5), D, ANG, 2), ANG, 2)
+        plain = ar.pick_peaks(ar.music_spectrum(r, D, ANG, 2), ANG, 2, wrap=True)
+        fixed = ar.pick_peaks(ar.music_spectrum(ar.spatial_smoothing(ar.forward_backward(r), 5), D, ANG, 2), ANG, 2, wrap=True)
         wins_plain += plain.size == 2 and np.abs(plain - truth).max() < 1.5
         wins_smoothed += fixed.size == 2 and np.abs(fixed - truth).max() < 1.5
     assert wins_plain / trials < 0.6  # standard MUSIC fails on fully correlated sources most of the time
@@ -203,3 +204,42 @@ def test_snapshots_of_a_model_have_the_model_covariance():
     a = model.steering(angles)
     want = a @ np.diag(power) @ a.conj().T + 0.5 * np.eye(N)
     assert np.linalg.norm(ar.sample_covariance(x) - want) / np.linalg.norm(want) < 0.02
+
+
+def test_b4_pick_peaks_counts_the_grid_ends():
+    # Hand-made values: maxima at both ends and in the middle; the highest ones when cut to n_peaks.
+    v = np.array([5.0, 1.0, 3.0, 1.0, 4.0])
+    grid = np.arange(5.0)
+    assert list(ar.pick_peaks(v, grid, 5)) == [0.0, 2.0, 4.0]
+    assert list(ar.pick_peaks(v, grid, 2)) == [0.0, 4.0]
+    # With wrap the first and last points are one direction: one end peak, reported at the first angle.
+    assert list(ar.pick_peaks(np.array([5.0, 1.0, 3.0, 1.0, 5.0]), grid, 5, wrap=True)) == [0.0, 2.0]
+    # Audit B4: one source at +90 deg, where at d = 0.5 the two ends of the grid are one direction. Noise-free,
+    # so both ends hold the true peak; counting interior maxima only gave a sidelobe near 40 deg.
+    r = ar.sample_covariance(ar.simulate_snapshots(N, D, [90.0], 100.0, 1e-8, 400, rng=np.random.default_rng(0)))
+    for spec in (ar.bartlett_spectrum(r, D, ANG), ar.music_spectrum(r, D, ANG, 1)):
+        assert list(ar.pick_peaks(spec, ANG, 1, wrap=True)) == [-90.0]
+        # Without wrap each end counts on its own, so the one source is seen at both ends.
+        assert list(ar.pick_peaks(spec, ANG, 2)) == [-90.0, 90.0]
+    # A strong source at endfire and a weak one at 20 deg: both are found, the one at endfire once.
+    r2 = ar.sample_covariance(ar.simulate_snapshots(N, D, [90.0, 20.0], [100.0, 10.0], 1e-6, 400, rng=np.random.default_rng(8)))
+    est = ar.pick_peaks(ar.music_spectrum(r2, D, ANG, 2), ANG, 2, wrap=True)
+    assert est[0] == -90.0 and abs(est[1] - 20.0) < 0.1
+    # Interior maxima are still those of scipy.signal.find_peaks: two sources 4 deg apart near broadside.
+    r3 = ar.sample_covariance(ar.simulate_snapshots(N, D, [10.0, 14.0], [100.0, 100.0], 1.0, 100, rng=np.random.default_rng(1)))
+    spec = ar.music_spectrum(r3, D, ANG, 2)
+    idx, _ = signal.find_peaks(spec)
+    want = np.sort(ANG[idx[np.argsort(spec[idx])[::-1][:2]]])
+    assert np.array_equal(ar.pick_peaks(spec, ANG, 2, wrap=True), want) and np.array_equal(ar.pick_peaks(spec, ANG, 2), want)
+
+
+def test_b5_single_source_music_stays_in_the_field_of_view():
+    # Audit B5: without a model the fine grid used to extend past +/-90 deg, where the mirror angle 180 - theta
+    # has the same steering vector, so a source at -89.8 deg was reported at -90.2 deg. Noise-free data.
+    ideal = am.ArrayModel(N, D)
+    for theta in (-89.8, 89.8, -89.95, 89.7):
+        r = ar.sample_covariance(ar.simulate_snapshots(N, D, [theta], 100.0, 1e-8, 400, rng=np.random.default_rng(7)))
+        est = ar.music_doa_single(r, D)
+        assert -90.0 <= est <= 90.0 and abs(est - theta) < 0.01, (theta, est)
+        # D1 audit A3: an ideal model now gives exactly the result without one, near the ends too.
+        assert ar.music_doa_single(r, D, model=ideal) == est

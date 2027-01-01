@@ -228,3 +228,24 @@ def test_invalid_doa_arguments_raise():
         doa.ml_doa(r, IDEAL, 1, fine_step_deg=1.0)
     with pytest.raises(ValueError):
         doa.spectrum_doa(lambda t: t, 0, IDEAL)
+
+
+def test_c1_a_spectrum_peak_is_refined_to_a_local_maximum_of_its_window():
+    # Hand-made spectrum: a high peak at -0.6 deg and a lower one near 0.2 deg. The lower peak's +/-0.5 deg window
+    # reaches the slope of the higher one, whose value there exceeds the lower peak (audit C1): the largest value
+    # of that window is its edge at -0.3 deg, which is not a peak.
+    def spectrum(t):
+        t = np.asarray(t, dtype=float)
+        return 10.0 * np.exp(-(((t + 0.6) / 0.3) ** 2)) + np.exp(-(((t - 0.2) / 0.2) ** 2))
+
+    # Reference: the local maxima of the spectrum on a dense grid (step 1e-5 deg).
+    dense = np.linspace(-3.0, 3.0, 600001)
+    v = spectrum(dense)
+    inner = np.flatnonzero((v[1:-1] > v[:-2]) & (v[1:-1] >= v[2:])) + 1
+    assert inner.size == 2
+    est = doa.spectrum_doa(spectrum, 2, IDEAL)
+    # Each estimate within one fine step (0.005 deg) of a true maximum.
+    assert np.all(np.abs(est - dense[inner]) <= 0.005)
+    # A window with no local maximum inside (here narrower than the distance to the peak): the coarse peak.
+    narrow = doa.spectrum_doa(lambda t: np.exp(-((np.asarray(t, dtype=float) - 0.08) ** 2)), 1, IDEAL, fine_halfwidth_deg=0.05, fine_step_deg=0.01)
+    assert narrow.tolist() == [0.0]

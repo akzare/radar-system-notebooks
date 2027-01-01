@@ -62,8 +62,10 @@ the data its settings describe.
   step (0.005°) of the brute-force optimum in every quick-run trial, and in
   300 extra two-source trials of the gate cells.
 - **Four findings, none high.**
-  - C1 (low, open): the spectrum refinement of methods 1, 2, 4a and 4b can
-    return the edge of its window. `analysis.md` states it as a known limit.
+  - C1 (low, fixed on 2027-01-01, after the main run): the spectrum
+    refinement of methods 1, 2, 4a and 4b could return the edge of its
+    window. The recorded `d2-v2` runs were made before the fix; their
+    `analysis.md` states it as a known limit.
   - C2 (info, open): the one-angle-at-a-time ML refinement can stop off a
     ridge's optimum. This was seen only with the nearly singular plain fit,
     in outlier trials.
@@ -76,6 +78,10 @@ the data its settings describe.
   Decided on 2027-01-01: C1 and C2 are fixed later, in the PR for audit B2
   to B6, and the main run uses `d2-v2`. The C3 and C4 fixes change no data,
   setting or limit.
+- **C1 was fixed in that PR on 2027-01-01, after the main run,** as
+  benchmark `d2-v3`, which has not been run. D2 was not rerun: the
+  recorded `d2-v2` results were made before the fix and are kept. C2 stays
+  open.
 
 ## Verified correct
 
@@ -114,7 +120,7 @@ the data its settings describe.
 
 | ID | Severity | Location | Effect | Fix |
 |---|---|---|---|---|
-| C1 | Low, open | [doa.py:147-150](../src/radar_sim/doa.py#L147-L150) | `spectrum_doa` refines each coarse peak once, by the largest value on its ±0.5° window. If the window reaches the slope of a higher neighbouring peak, it returns the window's edge, which is not a peak. Quick run: 1 of 260 Bartlett estimates (`s1_c02_two12.8_k200_snr+00`, trial 1: −0.100° returned; the spectrum's peak there is at −0.602°), and none of 780 MUSIC estimates. It affects methods 1, 2, 4a and 4b, none of which enters the gate. The estimate moves by up to 0.5° toward the other source | Take the highest local maximum inside the window (the coarse peak if there is none). This changes D1 code and the results of methods 1, 2, 4a and 4b: a new benchmark version if it is done before the main run, otherwise in the PR for audit B2 to B6. Decided 2027-01-01: in that PR; the main run keeps `d2-v2`, and `analysis.md` states C1 as a known limit of methods 1, 2, 4a and 4b (`doa_analysis.KNOWN_LIMITS`) |
+| C1 | Low, fixed after the main run | [doa.py:147-150](../src/radar_sim/doa.py#L147-L150) | `spectrum_doa` refines each coarse peak once, by the largest value on its ±0.5° window. If the window reaches the slope of a higher neighbouring peak, it returns the window's edge, which is not a peak. Quick run: 1 of 260 Bartlett estimates (`s1_c02_two12.8_k200_snr+00`, trial 1: −0.100° returned; the spectrum's peak there is at −0.602°), and none of 780 MUSIC estimates. It affects methods 1, 2, 4a and 4b, none of which enters the gate. The estimate moves by up to 0.5° toward the other source | Take the highest local maximum inside the window (the coarse peak if there is none). This changes D1 code and the results of methods 1, 2, 4a and 4b: a new benchmark version if it is done before the main run, otherwise in the PR for audit B2 to B6. Decided 2027-01-01: in that PR; the main run keeps `d2-v2`, and `analysis.md` states C1 as a known limit of methods 1, 2, 4a and 4b (`doa_analysis.KNOWN_LIMITS`). Fixed 2027-01-01 in that PR, after the main run: `doa.window_peak` takes the window's largest value unless it lies on an open edge, and then the highest local maximum inside the window, or the coarse peak if there is none (`test_c1_a_spectrum_peak_is_refined_to_a_local_maximum_of_its_window`, with a planted bug). Other estimates are bit-identical (600 of 600 in a probe). Benchmark `d2-v3` has the fix and has not been run. The `d2-v2` runs, made before it, are kept; the analysis states C1 for them only |
 | C2 | Info, open | [doa.py:306-318](../src/radar_sim/doa.py#L306-L318) | `ml_doa` refines one angle at a time. On a ridge of the criterion it can stop where no single-angle move helps, although a joint move would. Quick run: 4 of 160 trials of method 5a ended off the brute-force optimum, all with the nearly singular plain fit, and all outlier trials with either estimate. Three stopped on a ridge, up to 0.32° away. One ended in another basin, which the package's 0.5° pair grid preferred; its criterion is lower by 9e-5 (relative). None for methods 3, 5b or 6. In 300 extra two-source trials of the gate cells: none for 5b or the oracle, and their RMSE equals the RMSE at the optimum to 0.0002° | None now: the method is frozen in plan §5.10, and no effect on any metric was seen. A joint local refinement would be a D1 change for a later PR |
 | C3 | Info, fixed | [doa_diagnostic.py:764-767](../src/radar_sim/doa_diagnostic.py#L764-L767) | The fits' error columns divide by `scale1_prior_std`, the per-element scale-1 standard deviation σ of each type, as D1's condition numbers do. The algorithm document called this "prior standard deviations". But gain, phase and position are fitted relative to element 0, so their own prior standard deviation is √2 σ | [`ML_RADAR_ALGORITHM_AND_MODEL.md`](design_doc/ML_RADAR_ALGORITHM_AND_MODEL.md) §9.4 now states the unit. On 2027-01-01, before the main run, the code comment and the docstring of `_fit_record` were corrected too; the code is unchanged (its syntax tree without docstrings equals the audited one). No data change |
 | C4 | Info, fixed | [doa_analysis.py:110-127](../src/radar_sim/doa_analysis.py#L110-L127) | `load_run` checks each cell file's columns and row count, but not its trial column. The paired bootstrap assumes that row t is trial t in every cell. The diagnostic writes and validates that order, so only a hand-edited file could break the pairing | Fixed 2027-01-01, before the main run: `load_run` refuses a cell file whose trial column is not 0 to T − 1 in order (`test_a_cell_file_whose_trials_are_not_0_to_t_minus_1_in_order_is_refused`: two trials swapped, one repeated, one renumbered), with a planted bug. No data change |

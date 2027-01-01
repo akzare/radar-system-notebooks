@@ -179,13 +179,14 @@ def find_peaks_2d(power, n_peaks: int, exclude=(2, 2)):
     power : 2-D array
         A real map, for example |range-Doppler map|^2.
     n_peaks : int
-        Number of peaks to return.
+        Largest number of peaks to return.
     exclude : (int, int)
         Rows and columns blanked on each side of every peak found.
 
     Returns
     -------
-    A list of (row, col) tuples, strongest first.
+    A list of (row, col) tuples, strongest first. It is shorter than n_peaks when the blanking has covered
+    the whole map first (audit B3), rather than repeating cell (0, 0).
     """
     # A float copy, so that blanking does not touch the caller's array.
     work = np.array(power, dtype=float)
@@ -193,6 +194,9 @@ def find_peaks_2d(power, n_peaks: int, exclude=(2, 2)):
     for _ in range(n_peaks):
         # The strongest remaining cell.
         r, c = np.unravel_index(np.argmax(work), work.shape)
+        # Every cell is blanked (minus infinity): no peak is left, so stop (audit B3).
+        if work[r, c] == -np.inf:
+            break
         peaks.append((int(r), int(c)))
         # Blank its neighbourhood so the next pass finds a different peak.
         work[max(r - exclude[0], 0) : r + exclude[0] + 1, max(c - exclude[1], 0) : c + exclude[1] + 1] = -np.inf

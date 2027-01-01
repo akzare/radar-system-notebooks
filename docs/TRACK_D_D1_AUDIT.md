@@ -36,7 +36,8 @@ statistics they state.
   ([`VALIDATION.md`](VALIDATION.md) §5a).
 - **Two defects were found and fixed before the first test run** (A1, A2).
   A1 would have biased the gate's reference.
-- **Two points stay open**, both minor (A3, A4). Neither changes a result.
+- **Two points stayed open**, both minor (A3, A4). Neither changes a result.
+  A3 was resolved on 2027-01-01 by the fix of audit B5; A4 is still open.
 
 ## Verified correct
 
@@ -74,8 +75,8 @@ statistics they state.
 |---|---|---|---|---|
 | A1 | High, fixed | [calibration.py:528-531](../src/radar_sim/calibration.py#L528-L531), [calibration.py:569-579](../src/radar_sim/calibration.py#L569-L579) | The calibration-limited bound is computed on the reference model (zero errors on element 0) but used the true array's source powers. The reference steering vectors are the true ones divided by g₀ e^{j2πδ₀ sin θ}, so the SNR seen by the bound was off by \|g₀\|², up to ±1 dB at scale 1, and the bound by up to about 26 %. The gate's RMSE test reads this bound | The powers are converted: the trial's source covariance becomes S⁻¹PS⁻ᴴ and each capture's power p_c / \|s_c\|², so every covariance is the true array's. Test: the bound tends to `stochastic_crb` for the true array, with element-0 errors present. Planted bug: the conversion removed |
 | A2 | Low, fixed | [doa.py:279-281](../src/radar_sim/doa.py#L279-L281) | When −90° and +90° are one direction, `ml_doa`'s coarse grid still held both, with criterion values equal up to rounding. Which end won was decided by rounding, so the B4 test could have passed by luck. The estimates were the same direction either way | The two ends are one grid point (−90°), as in `grid_peaks`. Test: sources at ±89.7° are refined across the ends. Planted bug: the refinement does not wrap |
-| A3 | Info, open by decision | [array.py:539-541](../src/radar_sim/array.py#L539-L541) | With any model, including an ideal one, `music_doa_single` clips its fine grid to [−90°, 90°] (B5). With an explicit ideal model it can therefore differ from `model=None` near ±90°, but only where `model=None` would return an angle outside the field of view. Plan §4.4 says a model without errors gives today's output exactly; that holds for `model=None`, as you decided on 2026-12-31 | None now. The later PR for B2 to B6 makes the default behave the same way |
-| A4 | Low, open | [array.py:260-276](../src/radar_sim/array.py#L260-L276) | With a model that has errors, `simulate_snapshots`, `music_spectrum` and `stochastic_crb` use the model's spacing and ignore their `spacing_wavelengths` argument without checking it. An ideal model is checked. D2 always passes the model's own spacing | Check the spacing for every model, in the later PR for B2 to B6 |
+| A3 | Info, resolved 2027-01-01 | [array.py:539-541](../src/radar_sim/array.py#L539-L541) | With any model, including an ideal one, `music_doa_single` clips its fine grid to [−90°, 90°] (B5). With an explicit ideal model it can therefore differ from `model=None` near ±90°, but only where `model=None` would return an angle outside the field of view. Plan §4.4 says a model without errors gives today's output exactly; that holds for `model=None`, as you decided on 2026-12-31 | None now. The later PR for B2 to B6 makes the default behave the same way. Done 2027-01-01: the fine grid is clipped with or without a model, so an ideal model gives exactly the result of `model=None` (`test_b5_single_source_music_stays_in_the_field_of_view`) |
+| A4 | Low, open | [array.py:260-276](../src/radar_sim/array.py#L260-L276) | With a model that has errors, `simulate_snapshots`, `music_spectrum` and `stochastic_crb` use the model's spacing and ignore their `spacing_wavelengths` argument without checking it. An ideal model is checked. D2 always passes the model's own spacing | Check the spacing for every model, in the later PR for B2 to B6. Still open: that PR (2027-01-01) fixed B2 to B6 and C1 only |
 
 Notes, not defects:
 

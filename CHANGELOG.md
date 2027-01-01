@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+**Audit fixes B2 to B6 and C1** (2027-01-01, after the D2 main run; `docs/RADAR_SIM_AUDIT.md`, `docs/TRACK_D_D2_AUDIT.md`):
+- `cfar.go_so_factor` (B2): when the factor lies above the old bracket 1e-3 to 1e3 (very small windows at low Pfa; SO with one cell per side already below Pfa of about 2e-3), the search continues upward to 1e15, with the integral taken over t = alpha m. Outside that range, and for `n_half < 1` or a `pfa` outside (0, 1), it raises a clear `ValueError`. Inside the old bracket every factor is bit-identical. Tested against Gandhi and Kassam's closed form.
+- `rdmap.find_peaks_2d` (B3): stops when the blanking has covered the map, instead of repeating cell (0, 0).
+- `array.pick_peaks` (B4): maxima on the two grid ends count. The new keyword `wrap` joins the ends when they are one direction (−90° to +90° at half-wavelength spacing on an ideal array). Interior maxima are unchanged. The README example, notebook 5 and the tests pass `wrap=True`; their results are unchanged, and notebook 5's printed output is identical.
+- `array.music_doa_single` (B5): the fine grid stays inside [−90°, 90°] with or without a model, which changes results only within 0.5° of endfire. An ideal model now gives exactly the result of `model=None` (D1 audit A3).
+- `waveforms.peak_sidelobe_db` (B6): a clear `ValueError` when the main lobe covers every sample.
+- `doa.spectrum_doa` (C1): each refined peak is a local maximum of its window (new `doa.window_peak`). When the window's largest value lies on an open edge, on the slope of a higher peak, the highest local maximum inside the window is taken, or the coarse peak if there is none. Other estimates are bit-identical (600 of 600 in a probe).
+- **Benchmark `d2-v3`.** The C1 fix changes D2's methods 1, 2, 4a and 4b, so the diagnostic now writes `d2-v3`, with the settings, cells, columns and checks of `d2-v2`. It has not been run. **The recorded `d2-v2` runs were made before the C1 fix and are kept; D2 was not rerun.** The analysis (`d2-analysis-v3`) reads `d2-v2` and `d2-v3` runs and states C1 as a known limit of `d2-v2` runs only.
+- A test against an independent reference for each fix, and 6 more planted bugs (117 in total).
+- Still open: audit B1 (circulant clutter), D2 audit C2 (the ML refinement on a ridge) and D1 audit A4 (the spacing check for a model with errors).
+
 **Track D, stage D2 (classical diagnostic): code, tests, quick run, main run and the gate (fails)**, following plan section 5:
 - **Main run and gate (2027-01-01).** `data\track_d\d2-v2` was run at commit `360ea34` in 2.31 hours with 6 workers, and every data check passed.
   - **The gate of plan section 6 fails.** Method 5b's RMSE is 0.98 to 1.26 times the calibration-limited bound in the six gate cells, and neither 5b nor the oracle has an outlier there. The gate was recomputed independently from the raw CSV files with the same result. D3 does not start.

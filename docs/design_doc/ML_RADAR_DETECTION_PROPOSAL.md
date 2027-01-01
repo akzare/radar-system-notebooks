@@ -7,7 +7,9 @@ implemented and verified (PR 1, 2026-12-31). D2's settings are frozen in
 run was made on 2027-01-01, and the gate failed** (§6, Result): no useful
 room for ML in the tested conditions
 ([`TRACK_D_FINDING.md`](../TRACK_D_FINDING.md)). D3 does not start. No
-model is trained under this plan.
+model is trained under this plan. The audit fixes B2 to B6 and C1 followed
+on 2027-01-01, after the main run (§5.1 item 5); the recorded `d2-v2`
+results were made before the C1 fix.
 
 **Inputs**, in order of precedence:
 
@@ -287,7 +289,9 @@ bugs:
   the field of view.
 
 `pick_peaks` and `music_doa_single` keep their old behavior by default; a
-later PR fixes them. D1 also adds the two-source Slepian-Bangs check of
+later PR fixes them. Done 2027-01-01: `pick_peaks` counts the grid ends
+(with the keyword `wrap` for ends that are one direction), and
+`music_doa_single` clips its fine grid with or without a model. D1 also adds the two-source Slepian-Bangs check of
 `stochastic_crb` as a permanent test.
 
 ### 4.3 Maximum-likelihood DOA
@@ -523,6 +527,7 @@ angles, errors, source powers and noise power.
     A3, with an explicit ideal model `music_doa_single` clips its fine grid
     (B5), so near ±90° it can differ from `model=None`; A4, a model with
     errors overrides the `spacing_wavelengths` argument without a check.
+    A3 was resolved by that PR's B5 fix on 2027-01-01; A4 is still open.
 - The identifiability report (noise-free, per error combination) and the
   conditioning against coupling strength (§4.6) are in the PR description
   and in [`VALIDATION.md`](../VALIDATION.md).
@@ -559,13 +564,17 @@ number of sources (§10).
        the code comment;
      - C4: the analysis refuses a cell file whose trials are not 0 to
        T − 1 in order, because the paired bootstrap matches trials by row.
-   - Open, for the PR with audit B2 to B6:
+   - Left for the PR with audit B2 to B6:
      - C1: `spectrum_doa` can return the edge of its ±0.5° refinement
        window on the slope of a stronger peak (methods 1, 2, 4a and 4b; 1
        of 260 Bartlett estimates in the quick run). `analysis.md` states it
-       as a known limit of those methods.
+       as a known limit of those methods. **Fixed 2027-01-01** in that PR,
+       after the main run, as benchmark `d2-v3` (not run). The `d2-v2`
+       results were made before the fix and are kept; the analysis states
+       C1 for them.
      - C2: `ml_doa`'s one-angle-at-a-time refinement can stop on a ridge,
        seen only with the nearly singular plain fit, in outlier trials.
+       Still open.
 6. The D2 section of [`ML_RADAR_COMMANDS.md`](ML_RADAR_COMMANDS.md), with
    the time estimated from `--quick`, and the D2 part of
    [`ML_RADAR_ALGORITHM_AND_MODEL.md`](ML_RADAR_ALGORITHM_AND_MODEL.md).

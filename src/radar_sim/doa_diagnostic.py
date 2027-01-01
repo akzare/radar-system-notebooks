@@ -1,6 +1,6 @@
 """Stage D2 measurement tool: the classical DOA diagnostic of Track D (plan sections 5 and 5.10).
 
-Run it as ``python -m radar_sim.doa_diagnostic --output data/track_d/d2-v2``. It measures every cell of
+Run it as ``python -m radar_sim.doa_diagnostic --output data/track_d/d2-v3``. It measures every cell of
 Study 1 (threshold, perfect array) and Study 2 (array errors) with the eight methods of plan section 5.4,
 and writes the per-trial results, a manifest and a report that opens with the data checks into a new run
 folder. It computes no intervals and no gate: ``python -m radar_sim.doa_analysis`` does that from the run
@@ -67,10 +67,12 @@ from . import doa_metrics as dm  # noqa: E402
 from .checkpoint import Checkpoint, FingerprintMismatch, checkpoint_dir, format_duration, publish, run_tasks  # noqa: E402
 
 # ---------------------------------------------------------------- frozen settings (plan section 5.10)
-# Benchmark version, recorded in every output; changing any setting below needs a new one. d2-v2
-# (2026-12-31): fits once per condition with the 'trf' solver and the "Fits repeatable" check; d2-v1 fitted
-# in every cell with 'lm', whose plain fit depended on the process's earlier work (see CHANGELOG.md).
-BENCHMARK_VERSION = "d2-v2"
+# Benchmark version, recorded in every output; changing any setting below needs a new one. d2-v3
+# (2027-01-01): the audit C1 fix in doa.spectrum_doa, which changes methods 1, 2, 4a and 4b; settings, cells,
+# columns and checks as in d2-v2. d2-v2 (2026-12-31), the recorded main run, made before that fix: fits once
+# per condition with the 'trf' solver and the "Fits repeatable" check. d2-v1 fitted in every cell with 'lm',
+# whose plain fit depended on the process's earlier work (see CHANGELOG.md).
+BENCHMARK_VERSION = "d2-v3"
 # The tool's module name, as in its command line.
 TOOL = "radar_sim.doa_diagnostic"
 # The array: 8 elements at half-wavelength spacing.
@@ -1829,7 +1831,7 @@ def main(argv=None, measure=measure_cell) -> int:
     and 130 when it was stopped with Ctrl+C.
     """
     parser = argparse.ArgumentParser(prog=f"python -m {TOOL}", description="Track D, stage D2: the classical DOA diagnostic (plan section 5).")
-    parser.add_argument("--output", type=Path, required=True, help="new run folder, for example data/track_d/d2-v2 (must not exist)")
+    parser.add_argument("--output", type=Path, required=True, help="new run folder, for example data/track_d/d2-v3 (must not exist)")
     parser.add_argument("--quick", action="store_true", help=f"smoke run: {len(quick_catalog())} cells, {QUICK_TRIALS} trials each; not for analysis")
     parser.add_argument("--trials", type=int, default=None, help=f"trials per cell (default {TRIALS}, or {QUICK_TRIALS} with --quick)")
     parser.add_argument("--seed", type=int, default=ROOT_SEED, help=f"root seed (default {ROOT_SEED})")
