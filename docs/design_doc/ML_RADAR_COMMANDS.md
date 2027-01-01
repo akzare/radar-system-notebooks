@@ -51,7 +51,7 @@ All folders are under `data\track_d\`.
 | Stage | Command | Question | Time | Result |
 |---|---|---|---|---|
 | D1 | Tests and one probe | Are the estimators, the error model, the calibration and the bounds right? | Minutes | Verified 2026-12-31: 54 D1 tests, 71 planted bugs caught |
-| D2 | `radar_sim.doa_diagnostic`, then `radar_sim.doa_analysis` | Does calibrated maximum likelihood leave room for ML? | About 3 hours on the 8-thread laptop (measured by the quick run, Step 2) | Benchmark `d2-v2`: tests, planted bugs and the quick run passed on 2026-12-31; main run not yet |
+| D2 | `radar_sim.doa_diagnostic`, then `radar_sim.doa_analysis` | Does calibrated maximum likelihood leave room for ML? | About 2 to 3 hours on the 8-thread laptop (measured by the quick run, Step 2) | Benchmark `d2-v2`: tests, planted bugs and the quick run passed on 2026-12-31; main run not yet |
 
 ## 1. Set up the environment
 
@@ -260,12 +260,15 @@ minutes.
 trials each; not for analysis. It ends with a measured estimate of the main
 run's time (plan §5.1 item 6).
 
-On 2026-12-31 the quick run took under a minute with 7 workers. Every data
-check passed (exit code 0), and the estimate was about 19 CPU-hours (cells
-13, fits 6), about 2.7 hours with 7 workers. With 1 or 3 workers the CPU time
-per trial was half as large (about 9.7 and 8.8 CPU-hours; 2.9 hours with 3),
-because the laptop's 8 threads share fewer cores. Its files were
-byte-identical with 1, 3 and 7 workers (`performance.json` excepted).
+On 2026-12-31 the recorded quick run (`data\track_d\d2-v2-quick`, made with
+the committed code) took 34 seconds with 7 workers. Every data check passed
+(exit code 0), and it estimated the main run at 12.0 CPU-hours (cells 9.1,
+fits 2.8), about 1.7 hours with 7 workers. The time depends on the laptop's
+load. An earlier quick run with 7 workers estimated 19.0 CPU-hours (2.7
+hours); runs with 1 and 3 workers estimated 9.7 and 8.8 CPU-hours (2.9 hours
+with 3). So more workers cost more CPU time per trial, but 7 still finish
+first. Plan for 2 to 3 hours. All these runs gave byte-identical cell files;
+`performance.json` holds the times.
 
 ```powershell
 & $py -X utf8 -m radar_sim.doa_diagnostic --quick --output data\track_d\d2-v2-quick
@@ -280,7 +283,7 @@ python3 -m radar_sim.doa_analysis data/track_d/d2-v2-quick
 The analysis of a quick run says "Gate: not read": the gate needs the full
 run.
 
-**Step 3: main run (about 3 hours on the laptop, see Step 2).** 340 fit
+**Step 3: main run (about 2 to 3 hours on the laptop, see Step 2).** 340 fit
 tasks, then 348 cells of 1,000 trials. Read [Long runs](#long-runs) first:
 run it in WSL, with the PC kept awake. More workers than physical cores
 gain little; on another machine, its own quick run gives the estimate.

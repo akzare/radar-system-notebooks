@@ -541,8 +541,8 @@ in `analysis.md`.
   fit's columns took 4 different versions in the 12 Study 1 cells, while the
   regularized fit's were identical everywhere. The cause was the `lm` solver
   (§6). The `d2-v2` quick run passed every data check, gave the same files
-  with 1, 3 and 7 workers, and estimated the main run at about 3 hours on
-  the 8-thread laptop ([`ML_RADAR_COMMANDS.md`](ML_RADAR_COMMANDS.md),
+  with 1, 3 and 7 workers, and estimated the main run at about 2 to 3 hours
+  on the 8-thread laptop ([`ML_RADAR_COMMANDS.md`](ML_RADAR_COMMANDS.md),
   section 4). No main run yet.
 - **Your probes** (plan §5.8) are for sanity only. Nothing is tuned toward
   them.
